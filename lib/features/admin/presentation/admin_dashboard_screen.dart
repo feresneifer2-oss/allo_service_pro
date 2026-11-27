@@ -2009,7 +2009,7 @@ class _SettingsTabState extends State<_SettingsTab> {
     super.dispose();
   }
 
-  void _sendBroadcast() {
+     Future<void> _sendBroadcast() async {
     final text = _broadcastController.text.trim();
     if (text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -2018,21 +2018,45 @@ class _SettingsTabState extends State<_SettingsTab> {
       ));
       return;
     }
-    final targetRole = _broadcastTarget == 'pros' ? 'professional' : 'client';
-    NotificationStore.add(NotificationModel(
-      id: '${DateTime.now().millisecondsSinceEpoch}_broadcast',
-      title: tr(context, fr: '📣 AlloService', ar: '📣 AlloService'),
-      message: text,
-      type: 'system',
-      recipientId: 'all',
-      targetRole: targetRole,
-      createdAt: DateTime.now(),
-    ));
-    _broadcastController.clear();
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(tr(context,
-          fr: 'Notification envoyée 🚀', ar: 'تم إرسال الإشعار 🚀')),
-    ));
+
+    try {
+      // 1. Send actual push notification via Supabase Edge Function
+      await Supabase.instance.client.functions.invoke(
+        'broadcast-notification',
+        body: {
+          'title': '📣 AlloService',
+          'body': text,
+          'target': _broadcastTarget, // 'clients' or 'pros'
+        },
+      );
+
+      // 2. Also save to local NotificationStore for in-app history
+      final targetRole = _broadcastTarget == 'pros' ? 'professional' : 'client';
+      NotificationStore.add(NotificationModel(
+        id: '${DateTime.now().millisecondsSinceEpoch}_broadcast',
+        title: '📣 AlloService', // N7ina el tr hna 5ater nafs el kelma f el 2 langues
+        message: text,
+        type: 'system',
+        recipientId: 'all',
+        targetRole: targetRole,
+        createdAt: DateTime.now(),
+      ));
+
+      _broadcastController.clear();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tr(context,
+              fr: 'Notification envoyée 🚀', ar: 'تم إرسال الإشعار 🚀')),
+        ));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tr(context, fr: 'Erreur: $e', ar: 'خطأ: $e')),
+          backgroundColor: AppColors.error,
+        ));
+      }
+    }
   }
 
   @override
