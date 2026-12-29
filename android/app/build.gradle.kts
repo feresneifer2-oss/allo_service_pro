@@ -18,7 +18,7 @@ android {
     defaultConfig {
         applicationId = "com.example.allo_service_pro"
         minSdk = maxOf(23, flutter.minSdkVersion)
-        targetSdk = 35
+        targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }

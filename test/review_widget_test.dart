@@ -186,7 +186,7 @@ void main() {
 
       // The REAL screen is mounted (not a stand-in).
       expect(find.byType(RatingScreen), findsOneWidget);
-      expect(find.text('Évaluez votre expérience'), findsOneWidget); // AppBar
+      expect(find.text('Votre avis'), findsOneWidget); // AppBar
       expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
       expect(find.text('Service terminé'), findsOneWidget);
 
@@ -551,7 +551,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(RatingScreen), findsOneWidget);
-      expect(find.text('Évaluez votre expérience'), findsOneWidget);
+      expect(find.text('Votre avis'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

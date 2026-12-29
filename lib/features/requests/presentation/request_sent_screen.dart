@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'package:allo_service_pro/core/models/request_status.dart';
+import 'package:allo_service_pro/core/queue/offline_queue.dart';
 import 'package:allo_service_pro/core/theme/app_colors.dart';
 import 'package:allo_service_pro/features/requests/application/request_store.dart';
 import 'package:allo_service_pro/features/requests/presentation/request_detail_screen.dart';
@@ -13,8 +13,17 @@ class RequestSentScreen extends StatelessWidget {
   final String requestId;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+        // Turns into "sent" by itself once the waiting order has left, then
+        // follows the professional's answer.
+        listenable:
+            Listenable.merge([OfflineQueue.pending, RequestStore.requests]),
+        builder: (context, _) => _page(context),
+      );
+
+  Widget _page(BuildContext context) {
     final request = RequestStore.byId(requestId);
+    final waiting = RequestStore.isWaitingForNetwork(requestId);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -31,31 +40,39 @@ class RequestSentScreen extends StatelessWidget {
                   color: AppColors.success.withValues(alpha: .15),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.check_rounded,
-                    color: AppColors.success, size: 48),
+                child: Icon(
+                    waiting ? Icons.schedule_send_rounded : Icons.check_rounded,
+                    color: AppColors.success,
+                    size: 48),
               ),
               const SizedBox(height: 24),
               Text(
-                tr(context,
-                    fr: 'Votre demande est envoyée', ar: 'تم إرسال طلبك'),
+                waiting
+                    ? tr(context,
+                        fr: 'Votre demande est enregistrée', ar: 'تم حفظ طلبك')
+                    : tr(context,
+                        fr: 'Votre demande est envoyée', ar: 'تم إرسال طلبك'),
                 textAlign: TextAlign.center,
                 style:
                     const TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 12),
               Text(
-                tr(
-                  context,
-                  fr: 'Le professionnel va examiner votre demande.',
-                  ar: 'المحترف سيراجع طلبك.',
-                ),
+                waiting
+                    ? tr(context,
+                        fr:
+                            'Vous êtes hors ligne. Elle partira toute seule dès le retour de la connexion.',
+                        ar:
+                            'أنت غير متصل. سيُرسل الطلب تلقائيًا عند عودة الاتصال.')
+                    : tr(context,
+                        fr: 'Le professionnel va examiner votre demande.',
+                        ar: 'المحترف سيراجع طلبك.'),
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                     color: AppColors.textSecondary, height: 1.5),
               ),
               const SizedBox(height: 20),
-              if (request != null)
-                const StatusBadge(status: RequestStatus.pending),
+              if (request != null) StatusBadge(status: request.status),
               const Spacer(),
               SizedBox(
                 width: double.infinity,

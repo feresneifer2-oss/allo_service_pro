@@ -1,3 +1,5 @@
+import 'package:allo_service_pro/core/data/catalog_repository.dart';
+import 'package:allo_service_pro/core/realtime/foreground_refresh.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,7 +12,6 @@ import 'core/location/location_service.dart';
 import 'core/network/connectivity_store.dart';
 import 'core/queue/offline_queue_bindings.dart';
 import 'core/services/onesignal_service.dart';
-import 'package:onesignal_flutter/onesignal_flutter.dart';
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'features/admin/application/admin_store.dart';
@@ -22,6 +23,7 @@ import 'features/auth/application/verification_sync_service.dart';
 import 'features/pro_dashboard/application/pro_availability_store.dart';
 import 'features/pro_dashboard/application/pro_profile_store.dart';
 import 'features/pro_dashboard/application/subscription_store.dart';
+import 'features/notifications/application/notification_store.dart';
 import 'features/requests/application/request_store.dart';
 import 'features/splash/presentation/splash_screen.dart';
 import 'shared/app_locale.dart';
@@ -136,6 +138,7 @@ Future<void> main() async {
     await UserStore.loadRegisteredClients();
     await SubscriptionStore.loadFromPrefs();
     await ProProfileStore.loadFromPrefs();
+    await NotificationStore.restore();
 
     // Phase 7-5: the boot-time session mirror is DEFERRED to
     // VerificationSyncService (optimistic boot). The user's cached
@@ -154,6 +157,7 @@ Future<void> main() async {
     // Phase 7-5: background verification sync (boot + resume + connectivity
     // rejoin). Non-blocking: the cached status renders immediately.
     VerificationSyncService.init();
+    ForegroundRefresh.register();
 
     // Global connectivity listener (Uber-style offline overlay).
     ConnectivityStore.init();
@@ -184,6 +188,7 @@ Future<void> main() async {
 
     // Phase 4C: hydrate approved pros (client feed).
     unawaited(AdminStore.hydrateApprovedProsFromSupabase());
+    unawaited(CatalogRepository.hydrate());
 
     // PERSISTED AVAILABILITY BOARD (Supabase `pro_availability`): the client
     // feed's badges and the pro's own switch must reflect the state that was
@@ -198,9 +203,8 @@ Future<void> main() async {
     // provided via --dart-define. Awaited-after-binding but never fatal —
     // failures are logged, boot continues.
     await OneSignalService.initialize();
-    // Request push notification permission on first open (iOS / Android 13+).
-    // Failure is non-fatal: the user can still use the app without pushes.
-    await OneSignal.Notifications.requestPermission(true);
+    // The permission prompt is raised by the service itself, un-awaited: a
+    // dialog waiting for an answer must never hold back the first frame.
 
     // Background location: kicked off but deliberately NOT awaited — GPS
     // prompts, slow fixes or a disabled radio must never delay runApp()/
@@ -258,59 +262,64 @@ class AlloServiceProApp extends StatelessWidget {
               data: mediaQuery.copyWith(
                 textScaler: mediaQuery.textScaler.clamp(maxScaleFactor: 1.3),
               ),
-              child: GestureDetector(
-                onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-                child: Column(
-                  children: [
-                    // FALLBACK CONFIG UI (CodeRabbit): a thin, non-blocking
-                    // banner that tells the user the build is running without
-                    // backend credentials (local-only mode) instead of the app
-                    // silently losing sync. Null → zero layout impact.
-                    if (configWarning != null)
-                      Material(
-                        color: AppColors.warning,
-                        child: SafeArea(
-                          bottom: false,
-                          child: Row(
-                            children: [
-                              const SizedBox(width: 12),
-                              const Icon(Icons.cloud_off_rounded,
-                                  size: 16, color: Colors.white),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Padding(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 6),
-                                  child: Text(
-                                    // LOCALIZED BANNER (CodeRabbit): the raw
-                                    // `configWarning` string is dev-facing
-                                    // (debugPrint only); the user sees a
-                                    // localized message instead.
-                                    trGlobal(
-                                      fr: 'Configuration backend manquante — '
-                                          'mode local uniquement.',
-                                      ar: 'إعدادات الخادم غير مكتملة — '
-                                          'الوضع المحلي فقط.',
+              child: AnnotatedRegion<SystemUiOverlayStyle>(
+                  // Default for white screens without an AppBar.
+                  value: SystemUiOverlayStyle.dark.copyWith(
+                    statusBarColor: Colors.transparent,
+                  ),
+                  child: GestureDetector(
+                    onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+                    child: Column(
+                      children: [
+                        // FALLBACK CONFIG UI (CodeRabbit): a thin, non-blocking
+                        // banner that tells the user the build is running without
+                        // backend credentials (local-only mode) instead of the app
+                        // silently losing sync. Null → zero layout impact.
+                        if (configWarning != null)
+                          Material(
+                            color: AppColors.warning,
+                            child: SafeArea(
+                              bottom: false,
+                              child: Row(
+                                children: [
+                                  const SizedBox(width: 12),
+                                  const Icon(Icons.cloud_off_rounded,
+                                      size: 16, color: Colors.white),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 6),
+                                      child: Text(
+                                        // LOCALIZED BANNER (CodeRabbit): the raw
+                                        // `configWarning` string is dev-facing
+                                        // (debugPrint only); the user sees a
+                                        // localized message instead.
+                                        trGlobal(
+                                          fr: 'Configuration backend manquante — '
+                                              'mode local uniquement.',
+                                          ar: 'إعدادات الخادم غير مكتملة — '
+                                              'الوضع المحلي فقط.',
+                                        ),
+                                        style: const TextStyle(
+                                            color: Colors.white, fontSize: 12),
+                                      ),
                                     ),
-                                    style: const TextStyle(
-                                        color: Colors.white, fontSize: 12),
                                   ),
-                                ),
+                                ],
                               ),
-                            ],
+                            ),
+                          ),
+                        Expanded(
+                          child: OfflineOverlay(
+                            child: AntiAbuseGate(
+                              child: child ?? const SizedBox.shrink(),
+                            ),
                           ),
                         ),
-                      ),
-                    Expanded(
-                      child: OfflineOverlay(
-                        child: AntiAbuseGate(
-                          child: child ?? const SizedBox.shrink(),
-                        ),
-                      ),
+                      ],
                     ),
-                  ],
-                ),
-              ),
+                  )),
             );
           },
           home: const SplashScreen(),

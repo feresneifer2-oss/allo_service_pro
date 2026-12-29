@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
 
 import 'package:allo_service_pro/core/location/location_service.dart';
+import 'package:allo_service_pro/core/services/document_media_service.dart';
 import 'package:allo_service_pro/core/theme/app_colors.dart';
 import 'package:allo_service_pro/features/auth/application/user_store.dart';
 import 'package:allo_service_pro/features/professionals/data/professionals_repository.dart';
+import 'package:allo_service_pro/features/requests/application/order_photo_service.dart';
 import 'package:allo_service_pro/features/requests/application/request_store.dart';
 import 'package:allo_service_pro/features/requests/models/service_request.dart';
 import 'package:allo_service_pro/features/requests/presentation/confirm_request_screen.dart';
+import 'package:allo_service_pro/features/requests/presentation/widgets/slot_picker.dart';
 import 'package:allo_service_pro/shared/app_locale.dart';
+import 'package:allo_service_pro/shared/widgets/app_image.dart';
 import 'package:allo_service_pro/shared/widgets/section_title.dart';
 
 class CreateRequestScreen extends StatefulWidget {
@@ -34,6 +38,29 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
   DateTime? _selectedDate;
   TimeOfDay? _selectedTime;
   final List<String> _photos = [];
+
+  /// Services to choose from when the professional offers several and the
+  /// client came through the profile rather than through one service.
+  late final List<({String fr, String ar})> _services = _resolveServices();
+  ({String fr, String ar})? _service;
+
+  List<({String fr, String ar})> _resolveServices() {
+    final pro = ProfessionalsRepository.byId(widget.professionalId);
+    if (pro == null ||
+        pro.servicesFr.length < 2 ||
+        widget.serviceTitleFr != pro.professionFr) {
+      return const [];
+    }
+    return [
+      for (var i = 0; i < pro.servicesFr.length; i++)
+        (
+          fr: pro.servicesFr[i],
+          ar: i < pro.servicesAr.length ? pro.servicesAr[i] : pro.servicesFr[i],
+        ),
+    ];
+  }
+
+  int get _offset => _services.isEmpty ? 0 : 1;
 
   @override
   void initState() {
@@ -127,34 +154,86 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
       firstDate: now,
       lastDate: now.add(const Duration(days: 60)),
     );
-    if (result != null) setState(() => _selectedDate = result);
+    if (result != null) _selectDate(result);
   }
 
-  Future<void> _pickTime() async {
-    final result =
-        await showTimePicker(context: context, initialTime: TimeOfDay.now());
-    if (result != null) setState(() => _selectedTime = result);
-  }
+  void _selectDate(DateTime day) => setState(() {
+        _selectedDate = day;
+        // A slot already chosen may be over on the new day.
+        final time = _selectedTime;
+        if (time != null &&
+            !SlotPicker.isOpen(day, time.hour, DateTime.now())) {
+          _selectedTime = null;
+        }
+      });
 
-  void _addPhoto() {
-    setState(() => _photos.add('photo_${_photos.length + 1}'));
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(tr(context,
-            fr: 'Photo ajoutée (simulation)', ar: 'تمت إضافة صورة (محاكاة)')),
+  Future<void> _addPhoto() async {
+    final fromCamera = await showModalBottomSheet<bool>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_rounded),
+              title: Text(
+                  tr(sheetContext, fr: 'Prendre une photo', ar: 'التقاط صورة')),
+              onTap: () => Navigator.pop(sheetContext, true),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_rounded),
+              title: Text(tr(sheetContext,
+                  fr: 'Choisir dans la galerie', ar: 'اختيار من المعرض')),
+              onTap: () => Navigator.pop(sheetContext, false),
+            ),
+          ],
+        ),
       ),
     );
+    if (fromCamera == null) return;
+    final path =
+        await DocumentMediaService.pickWorkPhoto(fromCamera: fromCamera);
+    if (path == null || !mounted) return;
+    setState(() => _photos.add(path));
   }
 
+  Widget _photoTile(String path) => Stack(
+        children: [
+          SizedBox(
+            width: 84,
+            height: 84,
+            child: AppImage(path, borderRadius: BorderRadius.circular(12)),
+          ),
+          PositionedDirectional(
+            top: 0,
+            end: 0,
+            child: IconButton(
+              tooltip: tr(context, fr: 'Retirer', ar: 'إزالة'),
+              visualDensity: VisualDensity.compact,
+              onPressed: () => setState(() => _photos.remove(path)),
+              icon: const Icon(Icons.cancel_rounded, color: Colors.white),
+            ),
+          ),
+        ],
+      );
+
   void _continue() {
+    if (_services.isNotEmpty && _service == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(tr(context,
+            fr: 'Choisissez le service dont vous avez besoin.',
+            ar: 'اختر الخدمة التي تحتاجها.')),
+      ));
+      return;
+    }
     if (_selectedDate == null ||
         _selectedTime == null ||
         _addressController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(tr(context,
-              fr: 'Remplissez les champs obligatoires',
-              ar: 'املأ الحقول المطلوبة')),
+              fr: 'Choisissez un jour, une heure et une adresse.',
+              ar: 'اختر اليوم والساعة والعنوان.')),
         ),
       );
       return;
@@ -180,8 +259,8 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
       // Phase 3L: `orders.id` is a uuid — mint an RFC-4122 v4 id (the same
       // helper the RE-KEY seam uses), never a millisecond stamp.
       id: RequestStore.newClientId(),
-      serviceTitleFr: widget.serviceTitleFr,
-      serviceTitleAr: widget.serviceTitleAr,
+      serviceTitleFr: _service?.fr ?? widget.serviceTitleFr,
+      serviceTitleAr: _service?.ar ?? widget.serviceTitleAr,
       professionalId: widget.professionalId,
       professionalAuthUid: resolvedAuthUid,
       professionalName: widget.professionalName,
@@ -202,21 +281,13 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final dateText = _selectedDate == null
-        ? tr(context, fr: 'Choisir une date', ar: 'اختر تاريخ')
-        : '${_selectedDate!.day}/${_selectedDate!.month}/${_selectedDate!.year}';
-    final timeText = _selectedTime == null
-        ? tr(context, fr: 'Choisir une heure', ar: 'اختر وقت')
-        : _selectedTime!.format(context);
-
     return Scaffold(
       resizeToAvoidBottomInset: true,
-      backgroundColor: AppColors.slate900,
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: AppColors.slate800,
+        backgroundColor: Colors.white,
         title: Text(tr(context, fr: 'Votre demande', ar: 'طلبك'),
-            style: const TextStyle(color: Colors.white)),
-        iconTheme: const IconThemeData(color: Colors.white),
+            style: const TextStyle(color: AppColors.textPrimary)),
       ),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -226,32 +297,51 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (_services.isNotEmpty) ...[
+                SectionTitle(
+                    title: tr(context, fr: '1. Service', ar: '1. الخدمة')),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final s in _services)
+                      ChoiceChip(
+                        label: Text(tr(context, fr: s.fr, ar: s.ar)),
+                        selected: _service == s,
+                        showCheckmark: false,
+                        selectedColor: AppColors.primary,
+                        backgroundColor: Colors.white,
+                        side: const BorderSide(color: AppColors.border),
+                        labelStyle: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: _service == s
+                              ? Colors.white
+                              : AppColors.textPrimary,
+                        ),
+                        onSelected: (_) => setState(() => _service = s),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+              ],
               SectionTitle(
-                  title: tr(context, fr: '1. Horaire', ar: '1. الموعد')),
+                  title: tr(context,
+                      fr: '${1 + _offset}. Horaire',
+                      ar: '${1 + _offset}. الموعد')),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: _PickTile(
-                      icon: Icons.calendar_month_rounded,
-                      label: tr(context, fr: 'Date', ar: 'التاريخ'),
-                      value: dateText,
-                      onTap: _pickDate,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _PickTile(
-                      icon: Icons.access_time_rounded,
-                      label: tr(context, fr: 'Heure', ar: 'الوقت'),
-                      value: timeText,
-                      onTap: _pickTime,
-                    ),
-                  ),
-                ],
+              SlotPicker(
+                date: _selectedDate,
+                time: _selectedTime,
+                onDate: _selectDate,
+                onTime: (t) => setState(() => _selectedTime = t),
+                onOtherDate: _pickDate,
               ),
               const SizedBox(height: 24),
-              SectionTitle(title: tr(context, fr: '2. Lieu', ar: '2. المكان')),
+              SectionTitle(
+                  title: tr(context,
+                      fr: '${2 + _offset}. Lieu',
+                      ar: '${2 + _offset}. المكان')),
               const SizedBox(height: 12),
               OutlinedButton.icon(
                 onPressed: _useCurrentLocation,
@@ -259,7 +349,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
                     color: AppColors.secondary),
                 label: Text(
                     tr(context, fr: 'Position actuelle', ar: 'الموقع الحالي'),
-                    style: const TextStyle(color: Colors.white)),
+                    style: const TextStyle(color: AppColors.textPrimary)),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.secondary,
                   side: const BorderSide(color: AppColors.secondary),
@@ -268,60 +358,52 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
               const SizedBox(height: 12),
               TextField(
                 controller: _addressController,
-                style: const TextStyle(color: Colors.white),
+                style: const TextStyle(color: AppColors.textPrimary),
                 decoration: InputDecoration(
                   hintText: tr(context,
                       fr: 'Où se fera le service ?', ar: 'أين ستتم الخدمة؟'),
-                  hintStyle: const TextStyle(color: AppColors.slate400),
                   prefixIcon: const Icon(Icons.location_on_rounded,
                       color: AppColors.primary),
-                  filled: true,
-                  fillColor: AppColors.slate800,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: BorderSide.none,
-                  ),
                 ),
               ),
               const SizedBox(height: 24),
               SectionTitle(
-                  title: tr(context, fr: '3. Message', ar: '3. رسالة')),
+                  title: tr(context,
+                      fr: '${3 + _offset}. Message',
+                      ar: '${3 + _offset}. رسالة')),
               const SizedBox(height: 12),
               TextField(
                 controller: _messageController,
                 maxLines: 4,
-                style: const TextStyle(color: Colors.white),
+                style: const TextStyle(color: AppColors.textPrimary),
                 decoration: InputDecoration(
                   hintText: tr(
                     context,
                     fr: 'Décrivez brièvement votre besoin…',
                     ar: 'صف احتياجك باختصار…',
                   ),
-                  hintStyle: const TextStyle(color: AppColors.slate400),
-                  filled: true,
-                  fillColor: AppColors.slate800,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: BorderSide.none,
-                  ),
                 ),
               ),
               const SizedBox(height: 24),
               SectionTitle(
                   title: tr(context,
-                      fr: '6. Photos (optionnel)', ar: '6. صور (اختياري)')),
+                      fr: '${4 + _offset}. Photos (optionnel)',
+                      ar: '${4 + _offset}. صور (اختياري)')),
               const SizedBox(height: 12),
               OutlinedButton.icon(
-                onPressed: _addPhoto,
+                onPressed: _photos.length >= OrderPhotoService.maxPhotos
+                    ? null
+                    : _addPhoto,
                 icon: const Icon(Icons.add_a_photo_rounded),
                 label: Text(
                     tr(context, fr: 'Ajouter des photos', ar: 'إضافة صور')),
               ),
               if (_photos.isNotEmpty) ...[
                 const SizedBox(height: 8),
-                Text(
-                  '${_photos.length} ${tr(context, fr: 'photo(s)', ar: 'صورة')}',
-                  style: const TextStyle(color: AppColors.slate400),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [for (final p in _photos) _photoTile(p)],
                 ),
               ],
               const SizedBox(height: 32),
@@ -338,54 +420,6 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
               const SizedBox(height: 20),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PickTile extends StatelessWidget {
-  const _PickTile({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(16),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: AppColors.slate800,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(icon, color: AppColors.primary, size: 20),
-                const SizedBox(width: 6),
-                Text(label,
-                    style: const TextStyle(
-                        color: Colors.white, fontWeight: FontWeight.w700)),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(value,
-                style:
-                    const TextStyle(color: AppColors.slate400, fontSize: 13)),
-          ],
         ),
       ),
     );

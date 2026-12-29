@@ -1,3 +1,4 @@
+import 'package:allo_service_pro/features/requests/data/orders_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:allo_service_pro/core/data/services_catalog.dart';
 import 'package:allo_service_pro/core/location/location_service.dart';
@@ -324,6 +325,16 @@ class _BookingScreenState extends State<BookingScreen> {
     // chat + notification flows light up exactly like the profile path.
     // AWAITED (CodeRabbit): the Supabase mirror settles before the user is
     // told the order was sent.
+    if (await OrdersRepository.amIBlocked() == true) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(tr(context,
+            fr: 'Votre compte est suspendu. Contactez le support.',
+            ar: 'تم تجميد حسابك. تواصل مع الدعم.')),
+        backgroundColor: AppColors.error,
+      ));
+      return;
+    }
     final outcome = await RequestStore.addDetailed(request);
 
     // ASYNC-GAP SAFETY: `add` awaited the backend mirror — the State may

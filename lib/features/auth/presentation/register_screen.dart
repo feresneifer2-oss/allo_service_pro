@@ -101,7 +101,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Cet e-mail est déjà utilisé.')),
+        SnackBar(
+            content: Text(tr(context,
+                fr: 'Cet e-mail est déjà utilisé.',
+                ar: 'هذا البريد مستعمل بالفعل.'))),
       );
       return;
     }
@@ -123,7 +126,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
       resizeToAvoidBottomInset: true,
       backgroundColor: Colors.white,
       appBar: AppBar(
-        backgroundColor: Colors.transparent,
         elevation: 0,
       ),
       body: SafeArea(
@@ -137,8 +139,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(height: 12),
-                const Text(
-                  'Créer un compte',
+                Text(
+                  tr(context, fr: 'Créer un compte', ar: 'إنشاء حساب'),
                   style: TextStyle(
                     fontSize: 34,
                     fontWeight: FontWeight.bold,
@@ -146,8 +148,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                const Text(
-                  'Bienvenue sur Allo Service 👋',
+                Text(
+                  tr(context,
+                      fr: 'Bienvenue sur Allo Service 👋',
+                      ar: 'مرحبًا بك في ألو سيرفيس 👋'),
                   style: TextStyle(
                     fontSize: 18,
                     color: AppColors.textSecondary,
@@ -157,13 +161,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 TextFormField(
                   controller: _nameController,
                   textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(
-                    hintText: 'Nom complet',
+                  decoration: InputDecoration(
+                    hintText:
+                        tr(context, fr: 'Nom complet', ar: 'الاسم الكامل'),
                     prefixIcon: Icon(Icons.person_outline_rounded),
                   ),
                   validator: (v) {
                     if (v == null || v.trim().length < 2) {
-                      return 'Entrez votre nom complet';
+                      return tr(context,
+                          fr: 'Entrez votre nom complet',
+                          ar: 'أدخل اسمك الكامل');
                     }
                     return null;
                   },
@@ -174,8 +181,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   keyboardType: TextInputType.emailAddress,
                   textInputAction: TextInputAction.next,
                   autocorrect: false,
-                  decoration: const InputDecoration(
-                    hintText: 'Adresse e-mail',
+                  decoration: InputDecoration(
+                    hintText: tr(context,
+                        fr: 'Adresse e-mail', ar: 'البريد الإلكتروني'),
                     prefixIcon: Icon(Icons.email_outlined),
                   ),
                   validator: (v) => AppValidators.email(v, context),
@@ -185,7 +193,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   controller: _passwordController,
                   obscureText: _obscurePassword,
                   decoration: InputDecoration(
-                    hintText: 'Mot de passe',
+                    hintText:
+                        tr(context, fr: 'Mot de passe', ar: 'كلمة المرور'),
                     prefixIcon: const Icon(Icons.lock_outline_rounded),
                     suffixIcon: IconButton(
                       onPressed: () =>
@@ -199,7 +208,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   ),
                   validator: (v) {
                     if (v == null || v.length < 6) {
-                      return 'Minimum 6 caractères';
+                      return tr(context,
+                          fr: 'Minimum 6 caractères', ar: '6 أحرف على الأقل');
                     }
                     return null;
                   },
@@ -209,7 +219,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   controller: _confirmController,
                   obscureText: _obscureConfirm,
                   decoration: InputDecoration(
-                    hintText: 'Confirmer le mot de passe',
+                    hintText: tr(context,
+                        fr: 'Confirmation', ar: 'تأكيد كلمة المرور'),
                     prefixIcon: const Icon(Icons.lock_outline_rounded),
                     suffixIcon: IconButton(
                       onPressed: () =>
@@ -223,7 +234,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   ),
                   validator: (v) {
                     if (v != _passwordController.text) {
-                      return 'Les mots de passe ne correspondent pas';
+                      return tr(context,
+                          fr: 'Les mots de passe ne correspondent pas',
+                          ar: 'كلمتا المرور غير متطابقتين');
                     }
                     return null;
                   },
@@ -234,15 +247,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   height: 56,
                   child: ElevatedButton(
                     onPressed: _submit,
-                    child: const Text('Continuer'),
+                    child: Text(tr(context, fr: 'Continuer', ar: 'متابعة')),
                   ),
                 ),
                 const SizedBox(height: 24),
                 Center(
                   child: Column(
                     children: [
-                      const Text(
-                        'Vous avez déjà un compte ?',
+                      Text(
+                        tr(context,
+                            fr: 'Vous avez déjà un compte ?',
+                            ar: 'لديك حساب بالفعل؟'),
                         style: TextStyle(color: AppColors.textSecondary),
                       ),
                       TextButton(
@@ -254,7 +269,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             ),
                           );
                         },
-                        child: const Text('Se connecter'),
+                        child: Text(tr(context,
+                            fr: 'Se connecter', ar: 'تسجيل الدخول')),
                       ),
                     ],
                   ),

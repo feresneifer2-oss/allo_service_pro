@@ -1,6 +1,7 @@
 import 'package:allo_service_pro/core/data/services_catalog.dart';
 import 'package:allo_service_pro/core/data/tunisian_locations.dart';
 import 'package:allo_service_pro/features/admin/application/admin_store.dart';
+import 'package:allo_service_pro/features/auth/application/supabase_auth_service.dart';
 import 'package:allo_service_pro/features/pro_dashboard/application/pro_availability_store.dart';
 import 'package:allo_service_pro/features/professionals/data/mock_professionals.dart';
 import 'package:allo_service_pro/features/professionals/models/professional_model.dart';
@@ -59,6 +60,7 @@ class ProfessionalsRepository {
         rating: p.rating,
         city: loc?.governorateAr ?? cityFr,
         cityFr: cityFr,
+        zones: p.zones,
         // Phase 4G: real count from service_ids.
         servicesCount: p.serviceIds.length,
         verified: true,
@@ -78,7 +80,7 @@ class ProfessionalsRepository {
         // The client UI branches on pricingType FIRST ('Sur devis' badge).
         // Phase 4G: no fake 50 DT — null when the pro hasn't set a price.
         priceFrom: p.pricingType == 'quote' ? null : p.priceFrom,
-        experienceYears: p.experienceYears ?? 1,
+        experienceYears: p.experienceYears ?? 0,
         aboutFr: rawDescription.isNotEmpty ? rawDescription : aboutFallback,
         aboutAr: rawDescription.isNotEmpty ? rawDescription : aboutArFallback,
         // Submitted specialties (wizard step 2) publish into the client
@@ -128,7 +130,8 @@ class ProfessionalsRepository {
   /// mock catalog (Ahmed Ben Ali, Fatma B. …) stays for debug/test/demo.
   static List<ProfessionalModel> get all {
     final livePros = live;
-    if (kReleaseMode) return livePros; // production: real pros only
+    // Same as soon as a real backend is connected, whatever the build mode.
+    if (kReleaseMode || SupabaseAuthService.isConfigured) return livePros;
     return [
       ...livePros,
       ...allProfessionals.map(_withRemoteAvailability),

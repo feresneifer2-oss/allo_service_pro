@@ -51,7 +51,65 @@ class ServiceItem {
 class AppServicesCatalog {
   AppServicesCatalog._();
 
-  static const List<ServiceCategoryData> categories = [
+  /// Built-in catalog with the administrator's edits ([applyOverrides]).
+  static List<ServiceCategoryData> categories = _builtInCategories;
+  static List<ServiceItem> services = _builtInServices;
+
+  /// Categories the home grid shows by id: they can be renamed, not removed.
+  static const Set<String> protectedCategoryIds = {
+    'home',
+    'auto',
+    'health',
+    'beauty',
+    'education',
+    'tech',
+  };
+
+  /// Rebuilds the catalog: built-ins + [rows] of `catalog_entries`. A row
+  /// renames a built-in, adds a new entry, or hides one (`deleted`).
+  static void applyOverrides(List<Map<String, dynamic>> rows) {
+    final cats = {for (final c in _builtInCategories) c.id: c};
+    final items = {for (final s in _builtInServices) s.id: s};
+    for (final r in rows) {
+      final id = '${r['id']}';
+      final fr = '${r['name_fr'] ?? ''}';
+      final ar = '${r['name_ar'] ?? ''}';
+      final deleted = r['deleted'] == true;
+      if (r['kind'] == 'category') {
+        final old = cats[id];
+        if (deleted) {
+          if (protectedCategoryIds.contains(id)) continue;
+          cats.remove(id);
+          items.removeWhere((_, s) => s.categoryId == id);
+        } else {
+          cats[id] = ServiceCategoryData(
+            id: id,
+            nameFr: fr,
+            nameAr: ar,
+            icon: old?.icon ?? Icons.category_rounded,
+          );
+        }
+      } else if (r['kind'] == 'service') {
+        final old = items[id];
+        if (deleted) {
+          items.remove(id);
+        } else {
+          items[id] = ServiceItem(
+            id: id,
+            categoryId: '${r['category_id'] ?? old?.categoryId ?? ''}',
+            nameFr: fr,
+            nameAr: ar,
+            imagePath: old?.imagePath ?? '',
+            icon: old?.icon ?? Icons.build_rounded,
+          );
+        }
+      }
+    }
+    categories = List.unmodifiable(cats.values);
+    services = List.unmodifiable(items.values);
+  }
+
+  static const List<ServiceCategoryData> _builtInCategories = [
     ServiceCategoryData(
         id: 'home',
         nameFr: 'Maison',
@@ -109,7 +167,7 @@ class AppServicesCatalog {
         icon: Icons.local_laundry_service_rounded),
   ];
 
-  static const List<ServiceItem> services = [
+  static const List<ServiceItem> _builtInServices = [
     // ── Maison (24) ──
     ServiceItem(
       id: 'mason',

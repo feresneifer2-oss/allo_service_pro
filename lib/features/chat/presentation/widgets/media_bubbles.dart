@@ -79,7 +79,8 @@ class _VoiceBody extends StatelessWidget {
     // directly. Otherwise it is a storage path in the PRIVATE chat-media
     // bucket and must be resolved to a signed URL before playback.
     final isRemote = isRemoteMediaPath(path);
-    final isLocalFile = !isRemote && File(normalizeMediaPath(path)).existsSync();
+    final isLocalFile =
+        !isRemote && File(normalizeMediaPath(path)).existsSync();
     if (isRemote || isLocalFile) {
       return _buildVoiceBody(context, path, path.isNotEmpty);
     }
@@ -104,8 +105,7 @@ class _VoiceBody extends StatelessWidget {
     return ValueListenableBuilder<String?>(
       valueListenable: VoiceNotePlayer.playingPath,
       builder: (_, current, __) {
-        final isActive = normalizeMediaPath(current ?? '') ==
-            normalizeMediaPath(message.mediaPath ?? '');
+        final isActive = current == message.id;
         return ValueListenableBuilder<bool>(
           valueListenable: VoiceNotePlayer.isPlaying,
           builder: (_, playing, __) => ValueListenableBuilder<double>(
@@ -118,7 +118,8 @@ class _VoiceBody extends StatelessWidget {
                 children: [
                   GestureDetector(
                     onTap: available
-                        ? () => VoiceNotePlayer.toggle(path, context: context)
+                        ? () => VoiceNotePlayer.toggle(path,
+                            id: message.id, context: context)
                         : null,
                     child: Container(
                       width: 40,
@@ -196,7 +197,8 @@ class _PhotoBody extends StatelessWidget {
     // directly. Otherwise it is a storage path in the PRIVATE chat-media
     // bucket and must be resolved to a signed URL before rendering.
     final isRemote = isRemoteMediaPath(path);
-    final isLocalFile = !isRemote && File(normalizeMediaPath(path)).existsSync();
+    final isLocalFile =
+        !isRemote && File(normalizeMediaPath(path)).existsSync();
     if (isRemote || isLocalFile) {
       return GestureDetector(
         onTap: () => showChatPhotoPreview(context, path),
@@ -223,7 +225,13 @@ class _PhotoBody extends StatelessWidget {
       builder: (context, snapshot) {
         final signedUrl = snapshot.data;
         if (signedUrl == null) {
-          return _missingPhoto(isMine);
+          return snapshot.connectionState == ConnectionState.done
+              ? _missingPhoto(isMine)
+              : const SizedBox(
+                  width: 200,
+                  height: 200,
+                  child: Center(child: CircularProgressIndicator()),
+                );
         }
         return GestureDetector(
           onTap: () => showChatPhotoPreview(context, signedUrl),

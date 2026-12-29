@@ -272,15 +272,15 @@ void main() {
       expect(seams.sends.first.email, 'login.user@allo.tn');
       expect(seams.sends.first.shouldCreateUser, isFalse,
           reason: 'signing in must never provision a new account');
-      // The screen's own initial issue mirrors the login intent.
-      expect(seams.sends.last.shouldCreateUser, isFalse);
+      // One tap, one e-mail: the code screen must not send a second code.
+      expect(seams.sends.length, 1);
 
       // RESEND (after the cooldown) keeps the same semantics.
-      await tester.pump(const Duration(seconds: 11));
+      await tester.pump(const Duration(seconds: 61));
       await tester.tap(find.text('Renvoyer le code'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
-      expect(seams.sends.length, 3);
+      expect(seams.sends.length, 2);
       expect(seams.sends.every((s) => s.shouldCreateUser == false), isTrue);
       expect(find.textContaining('nouveau code'), findsOneWidget);
 

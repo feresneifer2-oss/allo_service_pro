@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:allo_service_pro/core/theme/app_colors.dart';
 
 import 'package:allo_service_pro/core/data/services_catalog.dart';
-import 'package:allo_service_pro/features/booking/presentation/booking_screen.dart';
 import 'package:allo_service_pro/features/professionals/data/professionals_repository.dart';
 import 'package:allo_service_pro/features/professionals/models/professional_model.dart';
+import 'package:allo_service_pro/features/requests/presentation/create_request_screen.dart';
 import 'package:allo_service_pro/shared/app_locale.dart';
 import 'package:allo_service_pro/shared/widgets/professional_card.dart';
 import 'package:allo_service_pro/features/pro_dashboard/application/pro_availability_store.dart';
@@ -85,16 +85,18 @@ void showProfessionalsSheet(
                       priceFrom: pro.priceFrom,
                       pricingType: pro.pricingType,
                       available: pro.availableNow,
-                      buttonText: tr(context, fr: "Reserver", ar: "احجز"),
+                      buttonText: tr(context, fr: "Réserver", ar: "احجز"),
                       onPressed: () {
                         final nav = Navigator.of(context, rootNavigator: true);
                         nav.pop();
                         Future.microtask(() {
                           nav.push(
                             MaterialPageRoute(
-                              builder: (_) => BookingScreen(
-                                serviceTitleFr: pro.professionFr,
-                                serviceTitleAr: pro.professionAr,
+                              builder: (_) => CreateRequestScreen(
+                                serviceTitleFr:
+                                    catalogItem?.nameFr ?? pro.professionFr,
+                                serviceTitleAr:
+                                    catalogItem?.nameAr ?? pro.professionAr,
                                 professionalId: pro.id,
                                 professionalName: pro.name,
                               ),

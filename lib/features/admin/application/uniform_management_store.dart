@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../../core/error/app_error_handler.dart';
+import '../../auth/application/supabase_auth_service.dart';
 
 class UniformRequest {
   final String id;
@@ -67,29 +71,90 @@ class UniformManagementStore {
     ),
   ]);
 
-  static void addUniformRequest(UniformRequest request) {
-    final list = List<UniformRequest>.from(uniformRequests.value);
-    list.insert(0, request);
-    uniformRequests.value = list;
+  static bool get _remote => SupabaseAuthService.isConfigured;
+
+  /// Loads the requests saved on the server (administrators only). The demo
+  /// records of local-only builds are replaced.
+  static Future<void> hydrate() async {
+    if (!_remote || SupabaseAuthService.currentUserId == null) return;
+    try {
+      final rows = await Supabase.instance.client
+          .from('uniform_requests')
+          .select()
+          .order('requested_at', ascending: false);
+      DateTime? at(Object? v) => DateTime.tryParse('${v ?? ''}')?.toLocal();
+      uniformRequests.value = [
+        for (final r in rows)
+          UniformRequest(
+            id: '${r['id']}',
+            proName: '${r['pro_name']}',
+            proId: '',
+            address: '${r['address']}',
+            status: '${r['status']}',
+            requestedAt: at(r['requested_at']) ?? DateTime.now(),
+            shippedAt: at(r['shipped_at']),
+            deliveredAt: at(r['delivered_at']),
+          ),
+      ];
+    } catch (e, st) {
+      AppErrorHandler.report(e, st, context: 'UniformManagementStore.hydrate');
+    }
   }
 
-  static void updateStatus(String id, String status) {
-    uniformRequests.value = uniformRequests.value.map((r) {
-      if (r.id == id) {
-        final now = DateTime.now();
-        return r.copyWith(
-          status: status,
-          shippedAt: status == 'shipped' ? now : r.shippedAt,
-          deliveredAt: status == 'delivered' ? now : r.deliveredAt,
-        );
-      }
-      return r;
-    }).toList();
+  // Every write is server-first: `false` = refused, nothing changes.
+
+  static Future<bool> addUniformRequest(UniformRequest request) => _write(
+        (table) => table.insert(<String, dynamic>{
+          'pro_name': request.proName,
+          'address': request.address,
+          'status': request.status,
+        }),
+        () => uniformRequests.value = [request, ...uniformRequests.value],
+      );
+
+  static Future<bool> updateStatus(String id, String status) {
+    final now = DateTime.now();
+    final stamp = now.toUtc().toIso8601String();
+    return _write(
+      (table) => table.update(<String, dynamic>{
+        'status': status,
+        if (status == 'shipped') 'shipped_at': stamp,
+        if (status == 'delivered') 'delivered_at': stamp,
+      }).eq('id', id),
+      () => uniformRequests.value = uniformRequests.value
+          .map((r) => r.id == id
+              ? r.copyWith(
+                  status: status,
+                  shippedAt: status == 'shipped' ? now : r.shippedAt,
+                  deliveredAt: status == 'delivered' ? now : r.deliveredAt,
+                )
+              : r)
+          .toList(),
+    );
   }
 
-  static void deleteRequest(String id) {
-    uniformRequests.value =
-        uniformRequests.value.where((r) => r.id != id).toList();
+  static Future<bool> deleteRequest(String id) => _write(
+        (table) => table.delete().eq('id', id),
+        () => uniformRequests.value =
+            uniformRequests.value.where((r) => r.id != id).toList(),
+      );
+
+  static Future<bool> _write(
+    Future<dynamic> Function(SupabaseQueryBuilder table) remote,
+    void Function() local,
+  ) async {
+    if (!_remote) {
+      local();
+      return true;
+    }
+    try {
+      await remote(Supabase.instance.client.from('uniform_requests'));
+    } catch (e, st) {
+      AppErrorHandler.report(e, st, context: 'UniformManagementStore.write');
+      return false;
+    }
+    await hydrate();
+    return true;
   }
 
   static List<UniformRequest> get pendingRequests =>

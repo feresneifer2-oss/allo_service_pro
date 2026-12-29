@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/service_request.dart';
 import '../../../core/error/app_error_handler.dart';
@@ -10,12 +11,15 @@ import '../../../core/models/request_status.dart';
 import '../../../core/network/connectivity_store.dart';
 import '../../../core/queue/offline_queue.dart';
 import '../../../core/queue/queued_action.dart';
+import '../../account/account_block.dart';
 import '../../anti_abuse/application/anti_abuse_store.dart';
 import '../../chat/application/chat_store.dart';
+import '../../chat/data/chat_settings_repository.dart';
 import '../../notifications/application/notification_store.dart';
 import '../../pro_dashboard/application/pro_profile_store.dart';
 import '../../pro_dashboard/application/subscription_store.dart';
 import '../../auth/application/supabase_auth_service.dart';
+import '../../auth/application/verification_sync_service.dart';
 import '../data/orders_repository.dart';
 
 /// Phase 7-2c-4: outcome of a submit attempt, richer than bool.
@@ -35,7 +39,9 @@ enum RequestSubmitOutcome {
 class RequestStore {
   RequestStore._();
 
-  static final requests = ValueNotifier<List<ServiceRequest>>([]);
+  /// The professional's counters follow the list, whatever changed it.
+  static final ValueNotifier<List<ServiceRequest>> requests = ValueNotifier([])
+    ..addListener(() => ProProfileStore.computeFromOrders(requests.value));
 
   /// Shared creation path (CodeRabbit): the local commit stays SYNCHRONOUS
   /// (offline-first, instant UI — every existing caller and test keeps its
@@ -170,11 +176,13 @@ class RequestStore {
       final queued = await OfflineQueue.enqueue(
         QueuedAction(
           // Deterministic id: re-adding the same order never enqueues twice.
-          id: 'create_order_${request.id}',
+          id: pendingCreationId(request.id),
           type: QueuedActionType.createOrder,
           payload: <String, dynamic>{
             'requestId': request.id,
             'row': OrdersRepository.toRow(request),
+            // Device files: sent by the replay, once the order row exists.
+            'photos': request.photoPaths,
           },
           createdAtMs: DateTime.now().millisecondsSinceEpoch,
         ),
@@ -190,6 +198,14 @@ class RequestStore {
       return false;
     }
   }
+
+  static String pendingCreationId(String requestId) =>
+      'create_order_$requestId';
+
+  /// True while the order waits on this phone for the connection to return.
+  static bool isWaitingForNetwork(String requestId) =>
+      OfflineQueue.pending.value
+          .any((a) => a.id == pendingCreationId(requestId));
 
   /// REPLAY ENTRY POINT for the `createOrder` queue executor: mirrors a
   /// creation that never reached the backend when it was submitted.
@@ -460,7 +476,8 @@ class RequestStore {
     // performs the atomic deduction + status flip and returns the new
     // balance, which becomes the source of truth locally. Local-only builds
     // (Supabase unconfigured) keep the legacy local-first behaviour.
-    if (isAcceptTransition && !serverAccepted &&
+    if (isAcceptTransition &&
+        !serverAccepted &&
         !SupabaseAuthService.isConfigured) {
       if (!SubscriptionStore.isPaidSubscriber.value) {
         final deducted = await ProProfileStore.deductTokens(10);
@@ -509,7 +526,7 @@ class RequestStore {
         request.professionalName,
         request.customerId,
       );
-      // Unlock the chat for both parties (auto-expires after 48–72h).
+      // Unlock the chat for both parties.
       ChatStore.activate(id);
     } else if (status == RequestStatus.refused &&
         request.status == RequestStatus.pending) {
@@ -650,6 +667,13 @@ class RequestStore {
     return true;
   }
 
+  /// Replaces the photos of an order with their uploaded storage paths.
+  static void setPhotoPaths(String id, List<String> paths) {
+    requests.value = requests.value
+        .map((r) => r.id == id ? r.copyWith(photoPaths: paths) : r)
+        .toList();
+  }
+
   /// Records the customer's review. ONLY fully-completed orders are ratable
   /// (CodeRabbit): a service that is merely accepted / en-route / arrived /
   /// in-progress has nothing to review yet, and silently flipping it to
@@ -761,9 +785,19 @@ class RequestStore {
   /// What IS mirrored: the row itself, plus the CHAT GATE so a pro accepting
   /// on their phone instantly unlocks the client's chat on the client's
   /// phone (and a terminal status re-locks it).
-  static void applyRemoteOrder(ServiceRequest remote) {
+  ///
+  /// [live] marks a realtime delivery: what the OTHER party just did is then
+  /// also written to this account's in-app inbox.
+  static void applyRemoteOrder(ServiceRequest remote, {bool live = false}) {
     final list = List<ServiceRequest>.from(requests.value);
     final idx = list.indexWhere((r) => r.id == remote.id);
+    if (live) {
+      _logRemoteEvent(
+        remote,
+        previous: idx == -1 ? null : list[idx].status,
+        me: SupabaseAuthService.currentUserId,
+      );
+    }
     if (idx == -1) {
       list.insert(0, remote);
     } else {
@@ -775,6 +809,7 @@ class RequestStore {
       list[idx] = _inheritAuthUid(local: list[idx], remote: remote);
     }
     requests.value = list;
+    if (live) unawaited(_saveSeenStatuses());
 
     // Chat-gate mirroring (data-plane only):
     //   live status  → ensure the room is open;
@@ -798,6 +833,87 @@ class RequestStore {
     }
   }
 
+  static void _logRemoteEvent(
+    ServiceRequest remote, {
+    required RequestStatus? previous,
+    required String? me,
+  }) {
+    if (me == null || previous == remote.status) return;
+    if (previous == null) {
+      if (remote.status == RequestStatus.pending &&
+          remote.professionalAuthUid == me) {
+        NotificationStore.notifyNewRequest(
+            remote.id, remote.customerName, remote.professionalId);
+      }
+      return;
+    }
+    // Whoever cancelled already knows: here it is always the other party.
+    if (remote.status == RequestStatus.cancelled) {
+      final toClient = remote.customerId == me;
+      NotificationStore.notifyOrderStep(
+        remote.id,
+        me,
+        targetRole: toClient ? 'client' : 'professional',
+        frTitle: 'Demande annulée',
+        arTitle: 'تم إلغاء الطلب',
+        fr: '${toClient ? remote.professionalName : remote.customerName} a annulé la demande.',
+        ar: 'قام ${toClient ? remote.professionalName : remote.customerName} بإلغاء الطلب.',
+      );
+      if (!toClient) unawaited(_showRefund(remote.id, me));
+      return;
+    }
+    if (remote.customerId != me) return;
+    if (remote.status == RequestStatus.enRoute) {
+      NotificationStore.notifyOrderStep(remote.id, me,
+          targetRole: 'client',
+          frTitle: 'En route',
+          arTitle: 'في الطريق',
+          fr: '${remote.professionalName} est en route vers vous.',
+          ar: '${remote.professionalName} في الطريق إليك.');
+    } else if (remote.status == RequestStatus.arrived) {
+      unawaited(NotificationStore.notifyProArrived(
+          remote.id, remote.professionalName, remote.customerId));
+    } else if (remote.status == RequestStatus.completed) {
+      NotificationStore.notifyOrderStep(remote.id, me,
+          targetRole: 'client',
+          frTitle: 'Service terminé',
+          arTitle: 'انتهت الخدمة',
+          fr: 'Donnez votre avis sur ${remote.professionalName}.',
+          ar: 'قيّم ${remote.professionalName}.');
+    } else if (remote.status == RequestStatus.accepted) {
+      NotificationStore.notifyRequestAccepted(
+          remote.id, remote.professionalName, remote.customerId);
+    } else if (remote.status == RequestStatus.refused) {
+      NotificationStore.notifyRequestRefused(
+          remote.id, remote.professionalName, remote.customerId);
+    }
+  }
+
+  /// The server gives the fee back when the client cancels before departure:
+  /// reads the new balance, and says so only when it really went up.
+  static Future<void> _showRefund(String requestId, String me) async {
+    final before = ProProfileStore.tokens.value;
+    await VerificationSyncService.syncNow(force: true);
+    final balance = ProProfileStore.tokens.value;
+    final back = balance - before;
+    if (back <= 0) return;
+    NotificationStore.notifyOrderStep(
+      requestId,
+      me,
+      targetRole: 'professional',
+      frTitle: 'Tokens rendus',
+      arTitle: 'استرجاع التوكنات',
+      fr: 'Le client a annulé : $back tokens vous sont rendus. Solde : $balance.',
+      ar: 'ألغى العميل الطلب: استرجعت $back توكن. الرصيد: $balance.',
+    );
+  }
+
+  /// Test hook for [_logRemoteEvent].
+  @visibleForTesting
+  static void debugLogRemoteEvent(ServiceRequest remote,
+          {RequestStatus? previous, String? me}) =>
+      _logRemoteEvent(remote, previous: previous, me: me);
+
   /// Carries the LOCAL `professionalAuthUid` into a wire-built [remote] copy
   /// of the SAME order (Phase 3K helper, kept active after Phase 3L).
   ///
@@ -817,7 +933,11 @@ class RequestStore {
   }
 
   /// Clears every in-memory order (used on logout).
-  static void reset() => requests.value = [];
+  static void reset() {
+    AccountBlock.blocked.value = false;
+    _hydratedOnce = false;
+    requests.value = [];
+  }
 
   /// LIVE BACKEND HYDRATION (Supabase `orders`): pulls the rows the current
   /// identity may see (RLS-scoped SELECT) and merges them into the local
@@ -836,12 +956,59 @@ class RequestStore {
   ///
   /// No-op / returns false when Supabase is not configured or the fetch
   /// failed — the local list is left untouched.
+  static bool _hydratedOnce = false;
+
+  static const String _kSeen = 'orders_seen_statuses';
+
+  /// `null` on the very first visit: an old history is not news.
+  static Future<Map<String, RequestStatus>?> _loadSeenStatuses() async {
+    try {
+      final raw = (await SharedPreferences.getInstance()).getStringList(_kSeen);
+      return raw == null
+          ? null
+          : {
+              for (final line in raw)
+                if (OrdersRepository.statusFromWire(line.split('=').last)
+                    case final status?)
+                  line.split('=').first: status,
+            };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> _saveSeenStatuses() async {
+    try {
+      await (await SharedPreferences.getInstance()).setStringList(_kSeen, [
+        for (final r in requests.value)
+          '${r.id}=${OrdersRepository.statusToWire(r.status)}',
+      ]);
+    } catch (_) {
+      // Storage unavailable: the inbox only misses what a restart would add.
+    }
+  }
+
   static Future<bool> hydrateFromSupabase() async {
     if (!OrdersRepository.isConfigured) return false;
+    unawaited(AccountBlock.refresh());
+    unawaited(ChatSettingsRepository.hydrate());
     final remote = await OrdersRepository.fetchOrders();
     if (remote.isEmpty) return false;
 
+    // Also writes to the inbox what happened while the live connection was
+    // down, or while the app was closed (statuses kept from the last visit).
+    final before = _hydratedOnce
+        ? {for (final r in requests.value) r.id: r.status}
+        : await _loadSeenStatuses();
+    if (before != null) {
+      for (final r in remote) {
+        _logRemoteEvent(r,
+            previous: before[r.id], me: SupabaseAuthService.currentUserId);
+      }
+    }
+    _hydratedOnce = true;
     requests.value = mergeHydrated(requests.value, remote);
+    unawaited(_saveSeenStatuses());
     // Phase B FIX: activate chat sessions for orders that are in an active
     // status. On a fresh install, ChatStore.sessions is empty and
     // isChatAllowed → false, hiding the chat button. Mirror the exact pattern
@@ -856,10 +1023,14 @@ class RequestStore {
         ChatStore.deactivate(r.id);
       }
     }
-    // Phase A: real stats — the dashboard/profile badges mirror the loaded
-    // orders (0/0.0 for a new pro), never a seed.
-    ProProfileStore.computeFromOrders(requests.value);
     return true;
+  }
+
+  /// Every order of the platform, for the administrator's figures.
+  static Future<void> hydrateForAdmin() async {
+    if (!OrdersRepository.isConfigured) return;
+    final all = await OrdersRepository.fetchOrders(everyone: true);
+    if (all.isNotEmpty) requests.value = all;
   }
 
   /// Pure form of the [hydrateFromSupabase] merge — extracted in Phase 3K so

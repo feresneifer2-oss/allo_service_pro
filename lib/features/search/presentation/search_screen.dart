@@ -85,6 +85,10 @@ class _SearchScreenState extends State<SearchScreen> {
     //    Arabic governorate, `cityFr` the Latin one).
     if (_norm(p.city) == govNorm) return true;
     if (_norm(p.cityFr) == govNorm) return true;
+    final fr = isAr
+        ? TunisianLocations.getLocationByAr(gov)?.governorateFr ?? gov
+        : gov;
+    if (p.zones.any((z) => _norm(z) == _norm(fr))) return true;
 
     // 2) Delegate-city expansion (legacy parity): a pro in a delegate city
     //    (e.g. La Marsa) matches its governorate (Tunis).
@@ -96,8 +100,6 @@ class _SearchScreenState extends State<SearchScreen> {
       if (_norm(p.cityFr) == _norm(c)) return true;
     }
 
-    // NOTE: ProfessionalModel has no `zones` field; city/cityFr already carry
-    // the canonical governorate, so no zones loop is needed here.
     return false;
   }
 
@@ -168,10 +170,9 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.slate900,
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: AppColors.slate900,
-        foregroundColor: Colors.white,
+        backgroundColor: AppColors.background,
         elevation: 0,
         title: Text(tr(context, fr: 'Recherche', ar: 'البحث')),
       ),
@@ -183,7 +184,7 @@ class _SearchScreenState extends State<SearchScreen> {
               child: TextField(
                 controller: _controller,
                 autofocus: widget.initialQuery == null,
-                style: const TextStyle(color: Colors.white),
+                style: const TextStyle(color: AppColors.textPrimary),
                 onChanged: (v) => setState(() => _query = v),
                 decoration: InputDecoration(
                   hintText: tr(context,
@@ -199,12 +200,6 @@ class _SearchScreenState extends State<SearchScreen> {
                             setState(() => _query = '');
                           },
                         ),
-                  filled: true,
-                  fillColor: AppColors.slate800,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
-                  ),
                 ),
               ),
             ),
@@ -238,18 +233,23 @@ class _SearchScreenState extends State<SearchScreen> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
-                color: AppColors.slate800,
+                color: Colors.white,
                 borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.border),
               ),
               child: DropdownButtonHideUnderline(
                 child: DropdownButton<String?>(
                   value: _selectedGovernorate,
                   isExpanded: true,
-                  dropdownColor: AppColors.slate800,
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                  dropdownColor: Colors.white,
+                  style: const TextStyle(
+                      color: AppColors.textPrimary,
+                      fontFamily: 'Poppins',
+                      fontSize: 13),
                   hint: Text(
                     tr(context, fr: 'Tous les gouvernorats', ar: 'كل الولايات'),
-                    style: const TextStyle(color: Colors.white54, fontSize: 13),
+                    style: const TextStyle(
+                        color: AppColors.textSecondary, fontSize: 13),
                   ),
                   items: <DropdownMenuItem<String?>>[
                     DropdownMenuItem(
@@ -275,19 +275,23 @@ class _SearchScreenState extends State<SearchScreen> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 decoration: BoxDecoration(
-                  color: AppColors.slate800,
+                  color: Colors.white,
                   borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.border),
                 ),
                 child: DropdownButtonHideUnderline(
                   child: DropdownButton<String?>(
                     value: _selectedCity,
                     isExpanded: true,
-                    dropdownColor: AppColors.slate800,
-                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                    dropdownColor: Colors.white,
+                    style: const TextStyle(
+                        color: AppColors.textPrimary,
+                        fontFamily: 'Poppins',
+                        fontSize: 13),
                     hint: Text(
                       tr(context, fr: 'Toutes les villes', ar: 'كل المدن'),
-                      style:
-                          const TextStyle(color: Colors.white54, fontSize: 13),
+                      style: const TextStyle(
+                          color: AppColors.textSecondary, fontSize: 13),
                     ),
                     items: <DropdownMenuItem<String?>>[
                       DropdownMenuItem(
@@ -334,7 +338,7 @@ class _SearchScreenState extends State<SearchScreen> {
           for (final p in pros)
             _SearchProCard(
               professional: p,
-              onRequest: () => _showRequestDialog(p),
+              onRequest: () => _openRequest(p),
               onOpenProfile: () {
                 Navigator.push(
                   context,
@@ -357,7 +361,7 @@ class _SearchScreenState extends State<SearchScreen> {
       child: Text(
         text,
         style: const TextStyle(
-          color: Colors.white70,
+          color: AppColors.textSecondary,
           fontSize: 13,
           fontWeight: FontWeight.w600,
         ),
@@ -375,11 +379,12 @@ class _SearchScreenState extends State<SearchScreen> {
         backgroundColor: AppColors.primary.withValues(alpha: 0.15),
         child: Icon(r.icon ?? Icons.category, color: AppColors.primary),
       ),
-      title: Text(title, style: const TextStyle(color: Colors.white)),
+      title: Text(title, style: const TextStyle(color: AppColors.textPrimary)),
       subtitle: subtitle.isEmpty
           ? null
-          : Text(subtitle, style: const TextStyle(color: Colors.white54)),
-      trailing: const Icon(Icons.chevron_right, color: Colors.white54),
+          : Text(subtitle,
+              style: const TextStyle(color: AppColors.textSecondary)),
+      trailing: const Icon(Icons.chevron_right, color: AppColors.textSecondary),
       onTap: () => unawaited(_openResult(r)),
     );
   }
@@ -391,7 +396,7 @@ class _SearchScreenState extends State<SearchScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.search, size: 64, color: Colors.white24),
+            const Icon(Icons.search, size: 64, color: AppColors.textSecondary),
             const SizedBox(height: 16),
             Text(
               (_query.isEmpty && _selectedGovernorate == null)
@@ -401,7 +406,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   : tr(context,
                       fr: 'Aucun résultat trouvé', ar: 'لا توجد نتائج'),
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white54),
+              style: const TextStyle(color: AppColors.textSecondary),
             ),
           ],
         ),
@@ -409,48 +414,16 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
-  void _showRequestDialog(ProfessionalModel professional) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: AppColors.slate800,
-        title: Text(
-          tr(context, fr: 'Demander un service', ar: 'طلب خدمة'),
-          style: const TextStyle(color: Colors.white),
+  void _openRequest(ProfessionalModel professional) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CreateRequestScreen(
+          serviceTitleFr: professional.professionFr,
+          serviceTitleAr: professional.professionAr,
+          professionalId: professional.id,
+          professionalName: professional.name,
         ),
-        content: Text(
-          '${tr(context, fr: 'Voulez-vous contacter', ar: 'هل تريد التواصل مع')} ${professional.name} ?',
-          style: const TextStyle(color: AppColors.slate400),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(tr(context, fr: 'Annuler', ar: 'إلغاء')),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => CreateRequestScreen(
-                    serviceTitleFr: professional.professionFr,
-                    serviceTitleAr: professional.professionAr,
-                    professionalId: professional.id,
-                    professionalName: professional.name,
-                  ),
-                ),
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.secondary,
-            ),
-            child: Text(
-              tr(context, fr: 'Continuer', ar: 'متابعة'),
-              style: const TextStyle(color: Colors.white),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -480,8 +453,9 @@ class _SearchProCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.slate800,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -511,7 +485,7 @@ class _SearchProCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          color: Colors.white,
+                          color: AppColors.textPrimary,
                           fontWeight: FontWeight.w700,
                           fontSize: 16,
                         ),
@@ -524,7 +498,7 @@ class _SearchProCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          color: AppColors.slate400,
+                          color: AppColors.textSecondary,
                           fontSize: 13,
                         ),
                       ),
@@ -535,7 +509,9 @@ class _SearchProCard extends StatelessWidget {
                               color: Colors.orange, size: 16),
                           const SizedBox(width: 4),
                           Text(
-                            professional.rating.toStringAsFixed(1),
+                            professional.rating > 0
+                                ? professional.rating.toStringAsFixed(1)
+                                : tr(context, fr: 'Nouveau', ar: 'جديد'),
                             style: const TextStyle(
                               color: Colors.orange,
                               fontWeight: FontWeight.w700,
@@ -544,7 +520,7 @@ class _SearchProCard extends StatelessWidget {
                           ),
                           const SizedBox(width: 12),
                           const Icon(Icons.location_on_rounded,
-                              size: 14, color: AppColors.slate400),
+                              size: 14, color: AppColors.textSecondary),
                           const SizedBox(width: 4),
                           Expanded(
                             child: Text(
@@ -554,7 +530,7 @@ class _SearchProCard extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                  color: AppColors.slate400, fontSize: 13),
+                                  color: AppColors.textSecondary, fontSize: 13),
                             ),
                           ),
                         ],

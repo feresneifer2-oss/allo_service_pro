@@ -27,6 +27,31 @@ class NotificationModel {
     this.isRead = false,
   });
 
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'title': title,
+        'message': message,
+        'type': type,
+        'recipientId': recipientId,
+        'targetRole': targetRole,
+        'requestId': requestId,
+        'createdAt': createdAt.toIso8601String(),
+        'isRead': isRead,
+      };
+
+  factory NotificationModel.fromMap(Map<String, dynamic> m) =>
+      NotificationModel(
+        id: m['id'] as String,
+        title: m['title'] as String,
+        message: m['message'] as String,
+        type: m['type'] as String,
+        recipientId: m['recipientId'] as String,
+        targetRole: m['targetRole'] as String,
+        requestId: m['requestId'] as String?,
+        createdAt: DateTime.parse(m['createdAt'] as String),
+        isRead: m['isRead'] == true,
+      );
+
   NotificationModel copyWith({
     String? id,
     String? title,

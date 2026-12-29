@@ -1,6 +1,9 @@
+import 'package:allo_service_pro/features/account/delete_account_tile.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:allo_service_pro/core/theme/app_colors.dart';
+import 'package:allo_service_pro/features/account/account_block.dart';
 import 'package:allo_service_pro/features/admin/application/admin_store.dart';
 import 'package:allo_service_pro/features/admin/domain/pending_pro_model.dart';
 import 'package:allo_service_pro/features/auth/application/user_store.dart';
@@ -14,6 +17,7 @@ import 'package:allo_service_pro/features/pro_dashboard/presentation/subscriptio
 import 'package:allo_service_pro/features/pro_dashboard/presentation/verification_gate_screen.dart';
 import 'package:allo_service_pro/shared/app_locale.dart';
 import 'package:allo_service_pro/shared/widgets/logout_tile.dart';
+import 'package:allo_service_pro/shared/widgets/support_info.dart';
 
 /// Null/empty-safe identity comparator. Two pro ids only match when BOTH
 /// sides are non-null and non-empty — a half-populated account (missing
@@ -32,7 +36,7 @@ class ProShell extends StatefulWidget {
   State<ProShell> createState() => _ProShellState();
 }
 
-class _ProShellState extends State<ProShell> {
+class _ProShellState extends State<ProShell> with ClosesPagesWhenBlocked {
   int _index = 0;
 
   /// R4 (Phase 9): a shell whose SESSION disappeared must leave for the entry
@@ -64,6 +68,14 @@ class _ProShellState extends State<ProShell> {
     // Every gate listens to its source-of-truth ValueNotifier, so admin
     // actions (approve / suspend / reactivate / subscription grant) reflect
     // on the pro session INSTANTLY — no restart, no re-login.
+    return ValueListenableBuilder<bool>(
+      valueListenable: AccountBlock.blocked,
+      builder: (context, blocked, _) =>
+          blocked ? const _ProDeactivatedScreen() : _gates(context),
+    );
+  }
+
+  Widget _gates(BuildContext context) {
     return ValueListenableBuilder<UserModel?>(
       valueListenable: UserStore.user,
       builder: (context, sessionUser, _) {
@@ -231,48 +243,53 @@ class _ProDeactivatedScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.slate900,
-      body: SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.block_rounded,
-                    color: AppColors.error, size: 64),
-                const SizedBox(height: 16),
-                Text(
-                  tr(context, fr: 'Compte désactivé', ar: 'تم تجميد حسابك'),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                  ),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: Scaffold(
+          backgroundColor: AppColors.slate900,
+          body: SafeArea(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.block_rounded,
+                        color: AppColors.error, size: 64),
+                    const SizedBox(height: 16),
+                    Text(
+                      tr(context, fr: 'Compte désactivé', ar: 'تم تجميد حسابك'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      tr(
+                        context,
+                        fr: "Votre compte a été désactivé par l'administration. Contactez le support pour le réactiver.",
+                        ar: 'تم تجميد حسابك من طرف الإدارة. تواصل مع الدعم لإعادة تفعيله.',
+                      ),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: AppColors.slate400,
+                        fontSize: 14,
+                        height: 1.5,
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    const SupportInfo(),
+                    const SizedBox(height: 16),
+                    const LogoutTile(),
+                    const DeleteAccountTile(),
+                  ],
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  tr(
-                    context,
-                    fr: "Votre compte a été désactivé par l'administration. Contactez le support pour le réactiver.",
-                    ar: 'تم تجميد حسابك من طرف الإدارة. تواصل مع الدعم لإعادة تفعيله.',
-                  ),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: AppColors.slate400,
-                    fontSize: 14,
-                    height: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 24),
-                const LogoutTile(),
-              ],
+              ),
             ),
           ),
-        ),
-      ),
-    );
+        ));
   }
 }

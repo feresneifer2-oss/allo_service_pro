@@ -189,6 +189,22 @@ class ProfileRepository {
     }
   }
 
+  /// Stores the role the account owner has just chosen. Best-effort: the next
+  /// auth event writes it again from the local session.
+  static Future<bool> saveOwnRole(String role) async {
+    final uid = SupabaseAuthService.currentUserId;
+    if (!isConfigured || uid == null) return false;
+    try {
+      await Supabase.instance.client
+          .from(_table)
+          .update(<String, dynamic>{'role': role}).eq('id', uid);
+      return true;
+    } catch (e, st) {
+      AppErrorHandler.report(e, st, context: 'ProfileRepository.saveOwnRole');
+      return false;
+    }
+  }
+
   /// SELECT of the caller's own profile row, or null when absent.
   static Future<Map<String, dynamic>?> fetchProfile(String id) async {
     if (!isConfigured) return null;
@@ -505,6 +521,8 @@ class ProfileRepository {
   /// caller MUST then abort the registration submit instead of pretending it
   /// succeeded.
   static Future<bool> upsertOwnProfessionalPending({
+    int? experienceYears,
+    String? city,
     required String specialty,
     required String bio,
     String? proofPath,
@@ -536,6 +554,8 @@ class ProfileRepository {
             'selfie_path': selfiePath.trim(),
           if (workImages != null) 'work_images': workImages,
           if (zones != null) 'zones': zones,
+          if (experienceYears != null) 'experience_years': experienceYears,
+          if (city != null && city.trim().isNotEmpty) 'city': city.trim(),
           if (categoryId != null && categoryId.trim().isNotEmpty)
             'category_id': categoryId.trim(),
           if (serviceIds != null && serviceIds.isNotEmpty)

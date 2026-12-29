@@ -129,6 +129,7 @@ class OfflineQueue {
 
   /// Detaches the connectivity listener (logout / test teardown).
   static Future<void> dispose() async {
+    _retryTimer?.cancel();
     ConnectivityStore.isOnline.removeListener(_onConnectivityChanged);
     _initialized = false;
   }
@@ -268,6 +269,7 @@ class OfflineQueue {
     if (applied > 0 || dropped > 0) {
       AppLogger.info('OfflineQueue', 'flush done: $report');
     }
+    _scheduleRetry();
     return report;
   }
 
@@ -386,6 +388,20 @@ class OfflineQueue {
     _flushing = false;
     isSyncing.value = false;
     await clear();
+  }
+
+  static Timer? _retryTimer;
+
+  /// A replay can fail while the phone stays online (weak network, answer
+  /// lost): nothing would wake the queue again before the next cut. The wait
+  /// doubles each time, so a real outage does not use up every attempt.
+  static void _scheduleRetry() {
+    _retryTimer?.cancel();
+    if (!_initialized || pending.value.isEmpty) return;
+    final wait = Duration(seconds: 15 << pending.value.first.attempts);
+    _retryTimer = Timer(wait, () {
+      if (ConnectivityStore.isOnline.value) unawaited(flush());
+    });
   }
 
   static void _onConnectivityChanged() {

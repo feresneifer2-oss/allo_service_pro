@@ -42,6 +42,10 @@ String tr(BuildContext context, {required String fr, required String ar}) {
   return fr;
 }
 
+/// Text typed by a user, shown in its own direction whatever the language of
+/// the screen ("12 rue X" became "rue X 12" in Arabic).
+String ownDirection(String text) => '\u2068$text\u2069';
+
 /// Context-FREE localization lookup.
 ///
 /// Needed by widgets that must render OUTSIDE any `Localizations` ancestor —

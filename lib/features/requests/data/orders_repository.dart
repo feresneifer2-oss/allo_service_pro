@@ -1,3 +1,4 @@
+import 'package:allo_service_pro/core/services/push_notifier.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -221,7 +222,12 @@ class OrdersRepository {
         'pro_name': r.professionalName,
         'scheduled_at': r.dateTime.toUtc().toIso8601String(),
         'address': r.address,
-        'photo_paths': r.photoPaths,
+        // Uploaded files only (`<order id>/...`): a device-local path means
+        // nothing on the professional's phone. See OrderPhotoService.
+        'photo_paths': [
+          for (final p in r.photoPaths)
+            if (p.startsWith('${r.id}/')) p,
+        ],
         if (r.rating != null) 'rating': r.rating,
         if (r.reviewComment != null) 'review_comment': r.reviewComment,
         'payment_method': r.paymentMethod,
@@ -233,11 +239,11 @@ class OrdersRepository {
   /// the live session is the fallback for a draft created before that bind.
   /// An empty result is rejected by Postgres as an invalid uuid — this layer
   /// never invents an identifier.
-  static String _clientId(ServiceRequest r) {
-    final fromModel = r.customerId.trim();
-    if (fromModel.isNotEmpty) return fromModel;
-    return currentAuthUserId() ?? '';
-  }
+  ///
+  /// The live session wins: only the signed-in account may create an order,
+  /// and a locally generated id made the server refuse every first order.
+  static String _clientId(ServiceRequest r) =>
+      currentAuthUserId() ?? r.customerId.trim();
 
   static ServiceRequest? fromRow(Map<String, dynamic> row) {
     try {
@@ -331,6 +337,7 @@ class OrdersRepository {
     if (!isConfigured) return OrderInsertOutcome.notConfigured;
     try {
       await Supabase.instance.client.from(_table).insert(toRow(request));
+      PushNotifier.order(request.id);
       return OrderInsertOutcome.inserted;
     } catch (e, st) {
       AppErrorHandler.report(e, st, context: 'OrdersRepository.insertOrder');
@@ -548,9 +555,40 @@ class OrdersRepository {
             'OrdersRepository.updateOrder: no row affected for id="$id".');
         return false;
       }
+      if (status != null) PushNotifier.order(id);
       return true;
     } catch (e, st) {
       AppErrorHandler.report(e, st, context: 'OrdersRepository.updateOrder');
+      return false;
+    }
+  }
+
+  /// True when the server would refuse a new order from this account
+  /// (suspension or cancellation ban), `null` when it did not answer: the
+  /// database trigger enforces it anyway.
+  static Future<bool?> amIBlocked() async {
+    if (!isConfigured) return null;
+    try {
+      return await Supabase.instance.client.rpc('am_i_blocked') == true;
+    } catch (e, st) {
+      AppErrorHandler.report(e, st, context: 'OrdersRepository.amIBlocked');
+      return null;
+    }
+  }
+
+  /// Attaches uploaded photo [paths] to the caller's own order (Phase 10B:
+  /// client only, while the order is pending or accepted).
+  static Future<bool> attachPhotos(String id, List<String> paths) async {
+    if (!isConfigured) return false;
+    try {
+      final res = await Supabase.instance.client
+          .from(_table)
+          .update(<String, dynamic>{'photo_paths': paths})
+          .eq('id', id)
+          .select('id') as List<dynamic>;
+      return res.isNotEmpty;
+    } catch (e, st) {
+      AppErrorHandler.report(e, st, context: 'OrdersRepository.attachPhotos');
       return false;
     }
   }
@@ -568,6 +606,7 @@ class OrdersRepository {
         'pro_accept_order',
         params: <String, dynamic>{'p_order_id': orderId.trim()},
       );
+      if (answer is num) PushNotifier.order(orderId.trim());
       if (answer is int) return answer;
       if (answer is num) return answer.toInt();
       return null;
@@ -583,7 +622,11 @@ class OrdersRepository {
 
   /// SELECT of every order visible to the current identity (RLS scopes the
   /// result). Ordered newest-first to match the local list convention.
-  static Future<List<ServiceRequest>> fetchOrders() async {
+  ///
+  /// [everyone]: the administrator's view. The server only answers with other
+  /// people's orders to an administrator.
+  static Future<List<ServiceRequest>> fetchOrders(
+      {bool everyone = false}) async {
     if (!isConfigured) return const [];
     try {
       final rows = await Supabase.instance.client
@@ -597,7 +640,7 @@ class OrdersRepository {
         // authenticated identity are never adopted into the local store —
         // the RLS policy is the primary defense, this is the client-side
         // second layer.
-        if (!rowBelongsToCurrentUser(mapped)) continue;
+        if (!everyone && !rowBelongsToCurrentUser(mapped)) continue;
         final parsed = fromRow(mapped);
         if (parsed != null) orders.add(parsed);
       }

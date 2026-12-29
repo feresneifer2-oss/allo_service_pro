@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:allo_service_pro/core/logging/app_logger.dart';
 import 'package:allo_service_pro/features/auth/application/user_store.dart';
@@ -44,6 +46,38 @@ class NotificationStore {
   NotificationStore._();
 
   static final notifications = ValueNotifier<List<NotificationModel>>([]);
+
+  static const String _kInbox = 'notifications_inbox';
+  static bool _persisting = false;
+
+  /// Restores the inbox of the last visit, then keeps it on the phone.
+  /// Signing out empties it ([clear]).
+  static Future<void> restore() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = [
+        for (final raw in prefs.getStringList(_kInbox) ?? const <String>[])
+          NotificationModel.fromMap(jsonDecode(raw) as Map<String, dynamic>),
+      ];
+      notifications.value = [...notifications.value, ...saved];
+    } catch (e) {
+      AppLogger.warn('NotificationStore', 'inbox not restored: $e');
+    }
+    if (_persisting) return;
+    _persisting = true;
+    notifications.addListener(() => unawaited(_persist()));
+  }
+
+  static Future<void> _persist() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_kInbox, [
+        for (final n in notifications.value.take(100)) jsonEncode(n.toMap()),
+      ]);
+    } catch (e) {
+      AppLogger.warn('NotificationStore', 'inbox not saved: $e');
+    }
+  }
 
   /// Registered remote transport (production: OneSignal).
   ///
@@ -268,6 +302,28 @@ class NotificationStore {
       type: 'request',
       recipientId: recipientId,
       targetRole: 'client',
+      requestId: requestId,
+      createdAt: DateTime.now(),
+    ));
+  }
+
+  /// One step of an order, written to the inbox of the party who waits for it.
+  static void notifyOrderStep(
+    String requestId,
+    String recipientId, {
+    required String targetRole,
+    required String frTitle,
+    required String arTitle,
+    required String fr,
+    required String ar,
+  }) {
+    add(NotificationModel(
+      id: '${DateTime.now().microsecondsSinceEpoch}_$requestId',
+      title: _text(fr: frTitle, ar: arTitle),
+      message: _text(fr: fr, ar: ar),
+      type: 'request',
+      recipientId: recipientId,
+      targetRole: targetRole,
       requestId: requestId,
       createdAt: DateTime.now(),
     ));

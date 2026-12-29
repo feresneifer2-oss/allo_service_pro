@@ -69,8 +69,7 @@ class _RatingScreenState extends State<RatingScreen> {
       resizeToAvoidBottomInset: true,
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: Text(
-            tr(context, fr: 'Évaluez votre expérience', ar: 'قيّم تجربتك')),
+        title: Text(tr(context, fr: 'Votre avis', ar: 'قيّم تجربتك')),
       ),
       body: SafeArea(
         child: ListView(
@@ -83,6 +82,7 @@ class _RatingScreenState extends State<RatingScreen> {
             const SizedBox(height: 16),
             Text(
               tr(context, fr: 'Service terminé', ar: 'الخدمة مكتملة'),
+              textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 32),

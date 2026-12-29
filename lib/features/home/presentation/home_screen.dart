@@ -99,37 +99,20 @@ class _RecommendedSection extends StatelessWidget {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: SectionTitle(
-                            title: tr(
-                              context,
-                              fr: 'Professionnels recommandés',
-                              ar: 'محترفون موصى بهم',
-                            ),
-                          ),
+                    SectionTitle(
+                      title: tr(
+                        context,
+                        fr: 'Professionnels recommandés',
+                        ar: 'محترفون موصى بهم',
+                      ),
+                      onSeeAll: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const ProfessionalsListScreen(),
                         ),
-                        TextButton.icon(
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const ProfessionalsListScreen(),
-                              ),
-                            );
-                          },
-                          icon:
-                              const Icon(Icons.arrow_forward_rounded, size: 16),
-                          label: Text(
-                            tr(context, fr: 'Voir tout', ar: 'عرض الكل'),
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 10),
                     ...pros.take(3).map((pro) {
                       final profession = tr(
                         context,

@@ -200,6 +200,16 @@ class OneSignalService {
   ///
   /// Call only after the user consented to email communication. No-op on
   /// invalid addresses, in tests, or when uninitialized. Never throws.
+  /// Tags this device 'client' or 'pro': the admin broadcast targets the tag.
+  static Future<void> setRole(String role) async {
+    if (!_readyForUserCalls) return;
+    try {
+      await OneSignal.User.addTagWithKey('role', role);
+    } catch (e) {
+      debugPrint('[OneSignal] setRole failed: $e');
+    }
+  }
+
   static Future<void> addEmail(String email) async {
     if (!_readyForUserCalls) return;
     final address = email.trim();

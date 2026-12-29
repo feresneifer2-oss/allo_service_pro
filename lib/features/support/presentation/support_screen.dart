@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:allo_service_pro/core/theme/app_colors.dart';
+import 'package:allo_service_pro/features/support/data/support_repository.dart';
 import 'package:allo_service_pro/shared/app_locale.dart';
 
 // ─── Model ───────────────────────────────────────────────────────────────────
@@ -39,28 +40,110 @@ class SupportStore {
   SupportStore._();
   static final tickets = ValueNotifier<List<SupportTicket>>([]);
 
-  static void addTicket(SupportTicket t) {
-    tickets.value = [...tickets.value, t];
+  /// Whose tickets [tickets] holds: another account never sees them.
+  static String? _owner;
+
+  /// Reloads from the server. No-op in a local-only build.
+  static Future<void> hydrate() async {
+    final uid = SupportRepository.currentUserId;
+    if (uid != _owner) {
+      _owner = uid;
+      tickets.value = [];
+    }
+    final rows = await SupportRepository.fetchTickets();
+    if (rows == null || SupportRepository.currentUserId != uid) return;
+    tickets.value = [for (final row in rows) fromRow(row)];
   }
 
-  static void addMessage(String ticketId, ChatMsg msg) {
+  /// A `support_tickets` row with its embedded messages.
+  static SupportTicket fromRow(Map<String, dynamic> row) {
+    String stamp(Object? raw) {
+      final d = DateTime.tryParse('${raw ?? ''}')?.toLocal();
+      if (d == null) return '';
+      String two(int v) => v.toString().padLeft(2, '0');
+      return '${two(d.day)}/${two(d.month)} ${two(d.hour)}:${two(d.minute)}';
+    }
+
+    final messages = [
+      for (final m in (row['support_messages'] as List? ?? const [])) m as Map,
+    ]..sort((a, b) => '${a['created_at']}'.compareTo('${b['created_at']}'));
+    final chat = [
+      for (final m in messages)
+        ChatMsg(
+          text: '${m['body']}',
+          fromUser: m['from_admin'] != true,
+          time: stamp(m['created_at']),
+        ),
+    ];
+    final subject = '${row['subject'] ?? ''}';
+    return SupportTicket(
+      id: '${row['id']}',
+      senderName: '${row['sender_name'] ?? ''}',
+      isSenderPro: row['is_pro'] == true,
+      subject: subject,
+      message: chat.isEmpty ? subject : chat.first.text,
+      date: stamp(row['created_at']),
+      status: '${row['status'] ?? 'open'}',
+      conversation: chat.isEmpty ? null : chat,
+    );
+  }
+
+  /// `false` = the server did not receive it (nothing is added).
+  static Future<bool> addTicket(SupportTicket t) async {
+    if (!SupportRepository.isConfigured) {
+      tickets.value = [...tickets.value, t];
+      return true;
+    }
+    final id = await SupportRepository.createTicket(
+      senderName: t.senderName,
+      isPro: t.isSenderPro,
+      subject: t.subject,
+      message: t.message,
+    );
+    if (id == null) return false;
+    await hydrate();
+    return true;
+  }
+
+  static Future<bool> addMessage(String ticketId, ChatMsg msg) async {
+    if (SupportRepository.isConfigured &&
+        !await SupportRepository.addMessage(ticketId, msg.text,
+            fromAdmin: !msg.fromUser)) {
+      return false;
+    }
     final list = tickets.value.map((t) {
       if (t.id == ticketId) {
         t.conversation.add(msg);
-        t.status = 'in_review';
+        if (!msg.fromUser) t.status = 'in_review';
       }
       return t;
     }).toList();
     tickets.value = List.from(list);
+    return true;
   }
 
-  static void resolve(String ticketId) {
+  static Future<bool> resolve(String ticketId) async {
+    if (SupportRepository.isConfigured &&
+        !await SupportRepository.resolve(ticketId)) {
+      return false;
+    }
     final list = tickets.value.map((t) {
       if (t.id == ticketId) t.status = 'resolved';
       return t;
     }).toList();
     tickets.value = List.from(list);
+    return true;
   }
+}
+
+/// Tells the user their text did not reach the server.
+void _showSendFailed(BuildContext context) {
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    content: Text(tr(context,
+        fr: 'Envoi impossible. Vérifiez votre connexion et réessayez.',
+        ar: 'تعذّر الإرسال. تحقق من الاتصال وحاول مجددًا.')),
+    backgroundColor: AppColors.error,
+  ));
 }
 
 // ─── Main Support Screen ──────────────────────────────────────────────────────
@@ -77,25 +160,23 @@ class SupportScreen extends StatefulWidget {
 
 class _SupportScreenState extends State<SupportScreen> {
   @override
+  void initState() {
+    super.initState();
+    SupportStore.hydrate();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: Text(
-          tr(context, fr: 'Support & Réclamations', ar: 'الدعم والشكاوى'),
+          tr(context, fr: 'Support', ar: 'الدعم والشكاوى'),
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
         backgroundColor: Colors.white,
         foregroundColor: AppColors.textPrimary,
         elevation: 0,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.add_comment_rounded,
-                color: AppColors.secondary),
-            tooltip: tr(context, fr: 'Nouveau ticket', ar: 'تذكرة جديدة'),
-            onPressed: () => _openNewTicket(context),
-          ),
-        ],
       ),
       body: ValueListenableBuilder<List<SupportTicket>>(
         valueListenable: SupportStore.tickets,
@@ -126,26 +207,10 @@ class _SupportScreenState extends State<SupportScreen> {
                   Text(
                     tr(
                       context,
-                      fr: 'Appuyez sur + pour ouvrir un ticket',
-                      ar: 'اضغط + لفتح تذكرة دعم',
+                      fr: 'Un problème ? Écrivez-nous.',
+                      ar: 'هل لديك مشكلة؟ راسلنا.',
                     ),
                     style: const TextStyle(color: AppColors.textSecondary),
-                  ),
-                  const SizedBox(height: 24),
-                  ElevatedButton.icon(
-                    onPressed: () => _openNewTicket(context),
-                    icon: const Icon(Icons.add_rounded, color: Colors.white),
-                    label: Text(
-                      tr(context, fr: 'Nouvelle réclamation', ar: 'شكوى جديدة'),
-                      style: const TextStyle(color: Colors.white),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.secondary,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 24, vertical: 14),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14)),
-                    ),
                   ),
                 ],
               ),
@@ -217,10 +282,20 @@ class _NewTicketSheetState extends State<_NewTicketSheet> {
       'complaint'; // complaint | report_pro | report_client | other
 
   final _categories = [
-    ('complaint', Icons.report_problem_rounded, 'Réclamation'),
-    ('report_pro', Icons.engineering_rounded, 'Signaler un professionnel'),
-    ('report_client', Icons.person_off_rounded, 'Signaler un client'),
-    ('other', Icons.help_outline_rounded, 'Autre demande'),
+    ('complaint', Icons.report_problem_rounded, 'Réclamation', 'شكوى'),
+    (
+      'report_pro',
+      Icons.engineering_rounded,
+      'Signaler un professionnel',
+      'الإبلاغ عن محترف'
+    ),
+    (
+      'report_client',
+      Icons.person_off_rounded,
+      'Signaler un client',
+      'الإبلاغ عن عميل'
+    ),
+    ('other', Icons.help_outline_rounded, 'Autre demande', 'طلب آخر'),
   ];
 
   @override
@@ -303,7 +378,7 @@ class _NewTicketSheetState extends State<_NewTicketSheet> {
                                 : AppColors.textSecondary),
                         const SizedBox(width: 6),
                         Text(
-                          cat.$3,
+                          tr(context, fr: cat.$3, ar: cat.$4),
                           style: TextStyle(
                             color:
                                 selected ? Colors.white : AppColors.textPrimary,
@@ -356,7 +431,7 @@ class _NewTicketSheetState extends State<_NewTicketSheet> {
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
-                onPressed: () {
+                onPressed: () async {
                   if (_subjectCtrl.text.trim().isEmpty ||
                       _msgCtrl.text.trim().isEmpty) {
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -369,15 +444,23 @@ class _NewTicketSheetState extends State<_NewTicketSheet> {
                     return;
                   }
                   final now = TimeOfDay.now();
-                  SupportStore.addTicket(SupportTicket(
+                  final kind = _categories.firstWhere((c) => c.$1 == _category);
+                  final kindLabel = tr(context, fr: kind.$3, ar: kind.$4);
+                  final sent = await SupportStore.addTicket(SupportTicket(
                     id: 'tkt_${DateTime.now().millisecondsSinceEpoch}',
                     senderName: widget.senderName,
                     isSenderPro: widget.isPro,
-                    subject: _subjectCtrl.text.trim(),
+                    // The administrator reads the kind in the subject.
+                    subject: '$kindLabel : ${_subjectCtrl.text.trim()}',
                     message: _msgCtrl.text.trim(),
                     date:
                         '${now.hour}:${now.minute.toString().padLeft(2, '0')}',
                   ));
+                  if (!context.mounted) return;
+                  if (!sent) {
+                    _showSendFailed(context);
+                    return;
+                  }
                   Navigator.pop(context);
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
@@ -426,9 +509,9 @@ class _TicketCard extends StatelessWidget {
       _ => AppColors.primary,
     };
     final statusLabel = switch (ticket.status) {
-      'resolved' => 'Résolu',
-      'in_review' => 'En cours',
-      _ => 'Ouvert',
+      'resolved' => tr(context, fr: 'Résolu', ar: 'محلولة'),
+      'in_review' => tr(context, fr: 'En cours', ar: 'قيد المعالجة'),
+      _ => tr(context, fr: 'Ouvert', ar: 'مفتوحة'),
     };
 
     return GestureDetector(
@@ -522,10 +605,10 @@ class _TicketChatScreen extends StatefulWidget {
 class _TicketChatScreenState extends State<_TicketChatScreen> {
   final _msgCtrl = TextEditingController();
 
-  void _send() {
+  Future<void> _send() async {
     if (_msgCtrl.text.trim().isEmpty) return;
     final now = TimeOfDay.now();
-    SupportStore.addMessage(
+    final sent = await SupportStore.addMessage(
       widget.ticket.id,
       ChatMsg(
         text: _msgCtrl.text.trim(),
@@ -533,6 +616,11 @@ class _TicketChatScreenState extends State<_TicketChatScreen> {
         time: '${now.hour}:${now.minute.toString().padLeft(2, '0')}',
       ),
     );
+    if (!mounted) return;
+    if (!sent) {
+      _showSendFailed(context);
+      return;
+    }
     _msgCtrl.clear();
     setState(() {});
   }

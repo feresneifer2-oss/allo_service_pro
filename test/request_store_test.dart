@@ -18,7 +18,7 @@ ServiceRequest _request(String id,
     professionalId: 'pro_1',
     professionalName: 'Ahmed Ben Ali',
     customerName: 'Feres',
-    dateTime: DateTime(2026, 8, 24, 10),
+    dateTime: DateTime.now(),
     address: 'Ariana',
     message: 'Devis rapide',
     createdAt: DateTime(2026, 8, 23),
@@ -132,18 +132,18 @@ void main() {
       expect(RequestStore.isChatAllowed('r-cancel'), isFalse);
     });
 
-    test('the 48h window closing locks an otherwise-live order', () async {
+    test('the closing time locks an otherwise-live order', () async {
       RequestStore.add(_request('r-expiry'));
       await RequestStore.updateStatus('r-expiry', RequestStatus.accepted);
       expect(RequestStore.isChatAllowed('r-expiry'), isTrue);
 
-      // Simulate time passing beyond the window: replace the session with
-      // one activated 49h ago (window = 48h by default).
+      // Simulate time passing beyond the closing time.
       final map = Map<String, ChatSession>.from(ChatStore.sessions.value);
       map['r-expiry'] = ChatSession(
         requestId: 'r-expiry',
         active: true,
         activatedAt: DateTime.now().subtract(const Duration(hours: 49)),
+        expiresAt: DateTime.now().subtract(const Duration(hours: 1)),
       );
       ChatStore.sessions.value = map;
 

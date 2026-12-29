@@ -13,8 +13,6 @@ class ServiceGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
-
     final top = <ServiceCategoryData>[
       AppServicesCatalog.categoryById('home')!,
       AppServicesCatalog.categoryById('auto')!,
@@ -27,40 +25,20 @@ class ServiceGrid extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: SectionTitle(
-                title: tr(context, fr: "Categories", ar: "التصنيفات"),
-              ),
-            ),
-            TextButton(
-              onPressed: () => showAllCategoriesSheet(context),
-              child: Row(
-                children: [
-                  Text(tr(context, fr: "Voir tout", ar: "عرض الكل")),
-                  const SizedBox(width: 6),
-                  Icon(
-                    isRtl
-                        ? Icons.arrow_back_ios_new_rounded
-                        : Icons.arrow_forward_ios_rounded,
-                    size: 14,
-                  ),
-                ],
-              ),
-            ),
-          ],
+        SectionTitle(
+          title: tr(context, fr: "Catégories", ar: "التصنيفات"),
+          onSeeAll: () => showAllCategoriesSheet(context),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 10),
         GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           itemCount: top.length,
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: 3,
-            crossAxisSpacing: 16,
-            mainAxisSpacing: 16,
-            mainAxisExtent: 125,
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+            mainAxisExtent: 108,
           ),
           itemBuilder: (_, i) {
             final c = top[i];

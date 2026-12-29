@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 
 import 'package:allo_service_pro/core/theme/app_colors.dart';
+import 'package:allo_service_pro/features/chat/presentation/chat_screen.dart';
 import 'package:allo_service_pro/features/notifications/application/notification_store.dart';
+import 'package:allo_service_pro/features/requests/application/request_store.dart';
+import 'package:allo_service_pro/features/requests/presentation/request_detail_screen.dart';
 import 'package:allo_service_pro/features/notifications/domain/notification_model.dart';
 import 'package:allo_service_pro/shared/app_locale.dart';
 import 'package:allo_service_pro/shared/widgets/empty_state_widget.dart';
@@ -21,6 +24,24 @@ class NotificationsScreen extends StatelessWidget {
       default:
         return Icons.notifications_rounded;
     }
+  }
+
+  /// Marks the entry as read and opens what it talks about, when it still
+  /// exists. A professional works from the orders tab: only the chat opens.
+  void _open(BuildContext context, NotificationModel n) {
+    NotificationStore.markAsRead(n.id);
+    final order = RequestStore.byId(n.requestId ?? '');
+    if (order == null) return;
+    final isClient = n.targetRole == 'client';
+    final Widget page;
+    if (n.type == 'chat' && RequestStore.isChatAllowed(order.id)) {
+      page = ChatScreen(requestId: order.id, isCustomer: isClient);
+    } else if (isClient) {
+      page = RequestDetailScreen(requestId: order.id);
+    } else {
+      return;
+    }
+    Navigator.push(context, MaterialPageRoute(builder: (_) => page));
   }
 
   @override
@@ -84,7 +105,7 @@ class NotificationsScreen extends StatelessWidget {
                   title: Text(n.title,
                       style: const TextStyle(fontWeight: FontWeight.w700)),
                   subtitle: Text(n.message,
-                      maxLines: 2, overflow: TextOverflow.ellipsis),
+                      maxLines: 3, overflow: TextOverflow.ellipsis),
                   trailing: n.isRead
                       ? null
                       : Container(
@@ -94,7 +115,7 @@ class NotificationsScreen extends StatelessWidget {
                               color: AppColors.secondary,
                               shape: BoxShape.circle),
                         ),
-                  onTap: () => NotificationStore.markAsRead(n.id),
+                  onTap: () => _open(context, n),
                 ),
               );
             },

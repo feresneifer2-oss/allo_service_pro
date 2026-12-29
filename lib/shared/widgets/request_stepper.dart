@@ -64,115 +64,163 @@ class RequestStepper extends StatelessWidget {
   bool get _isFailed =>
       status == RequestStatus.cancelled || status == RequestStatus.refused;
 
+  ({String fr, String ar}) get _hint => switch (status) {
+        RequestStatus.pending => (
+            fr: 'Le professionnel va répondre à votre demande.',
+            ar: 'سيرد المحترف على طلبك.',
+          ),
+        RequestStatus.accepted => (
+            fr: 'Votre rendez-vous est confirmé.',
+            ar: 'تم تأكيد موعدك.',
+          ),
+        RequestStatus.enRoute => (
+            fr: 'Le professionnel est en route vers vous.',
+            ar: 'المحترف في الطريق إليك.',
+          ),
+        RequestStatus.arrived => (
+            fr: 'Le professionnel est à votre adresse.',
+            ar: 'المحترف في عنوانك.',
+          ),
+        RequestStatus.inProgress => (
+            fr: 'Le service est en cours.',
+            ar: 'الخدمة جارية.',
+          ),
+        RequestStatus.completed => (
+            fr: 'Le service est terminé. Merci !',
+            ar: 'انتهت الخدمة. شكرًا!',
+          ),
+        RequestStatus.refused => (
+            fr: "Le professionnel n'est pas disponible. Choisissez-en un autre.",
+            ar: 'المحترف غير متاح. اختر محترفًا آخر.',
+          ),
+        RequestStatus.cancelled => (
+            fr: 'Cette demande a été annulée.',
+            ar: 'تم إلغاء هذا الطلب.',
+          ),
+      };
+
   @override
   Widget build(BuildContext context) {
-    final stageColor = _isFailed ? AppColors.error : AppColors.primary;
-
+    final hint = tr(context, fr: _hint.fr, ar: _hint.ar);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: .06),
-            blurRadius: 12,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        border: Border.all(color: AppColors.border),
       ),
-      child: Row(
-        children: [
-          for (var i = 0; i < _order.length; i++) ...[
-            if (i > 0)
-              Expanded(
-                child: Container(
-                  height: 2.5,
-                  margin: const EdgeInsets.only(bottom: 22),
-                  decoration: BoxDecoration(
-                    color: i <= _currentIndex ? stageColor : AppColors.slate400,
-                    borderRadius: BorderRadius.circular(2),
+      child: _isFailed
+          ? Row(
+              children: [
+                const Icon(Icons.cancel_rounded, color: AppColors.error),
+                const SizedBox(width: 12),
+                Expanded(child: Text(hint)),
+              ],
+            )
+          : Column(
+              children: [
+                for (var i = 0; i < _order.length; i++)
+                  _StepRow(
+                    icon: _stages[_order[i]]!.icon,
+                    label: tr(context,
+                        fr: _stages[_order[i]]!.fr, ar: _stages[_order[i]]!.ar),
+                    hint: i == _currentIndex ? hint : null,
+                    state:
+                        i < _currentIndex || status == RequestStatus.completed
+                            ? _StepState.done
+                            : i == _currentIndex
+                                ? _StepState.current
+                                : _StepState.upcoming,
+                    isLast: i == _order.length - 1,
                   ),
-                ),
-              ),
-            _StepNode(
-              icon: _stages[_order[i]]!.icon,
-              label: tr(context,
-                  fr: _stages[_order[i]]!.fr, ar: _stages[_order[i]]!.ar),
-              state: i < _currentIndex
-                  ? _StepState.done
-                  : i == _currentIndex
-                      ? (_isFailed ? _StepState.failed : _StepState.current)
-                      : _StepState.upcoming,
+              ],
             ),
-          ],
-        ],
-      ),
     );
   }
 }
 
-enum _StepState { upcoming, current, done, failed }
+enum _StepState { upcoming, current, done }
 
-class _StepNode extends StatelessWidget {
-  const _StepNode({
+class _StepRow extends StatelessWidget {
+  const _StepRow({
     required this.icon,
     required this.label,
+    required this.hint,
     required this.state,
+    required this.isLast,
   });
 
   final IconData icon;
   final String label;
+  final String? hint;
   final _StepState state;
-
-  Color get _color {
-    switch (state) {
-      case _StepState.done:
-      case _StepState.current:
-        return AppColors.primary;
-      case _StepState.failed:
-        return AppColors.error;
-      case _StepState.upcoming:
-        return AppColors.slate400;
-    }
-  }
+  final bool isLast;
 
   @override
   Widget build(BuildContext context) {
-    final isCurrent = state == _StepState.current || state == _StepState.failed;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: isCurrent ? 38 : 30,
-          height: isCurrent ? 38 : 30,
-          decoration: BoxDecoration(
-            color: state == _StepState.upcoming
-                ? AppColors.slate400.withValues(alpha: 0.25)
-                : _color.withValues(alpha: state == _StepState.done ? 0.15 : 1),
-            shape: BoxShape.circle,
-            border: Border.all(color: _color, width: 2),
+    final upcoming = state == _StepState.upcoming;
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Column(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: upcoming ? AppColors.background : AppColors.primary,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                      color: upcoming ? AppColors.border : AppColors.primary),
+                ),
+                child: Icon(
+                  state == _StepState.done ? Icons.check_rounded : icon,
+                  size: 16,
+                  color: upcoming ? AppColors.slate400 : Colors.white,
+                ),
+              ),
+              if (!isLast)
+                Expanded(
+                  child: Container(
+                    width: 2,
+                    color: state == _StepState.done
+                        ? AppColors.primary
+                        : AppColors.border,
+                  ),
+                ),
+            ],
           ),
-          child: Icon(
-            state == _StepState.done ? Icons.check_rounded : icon,
-            size: isCurrent ? 20 : 16,
-            color: state == _StepState.upcoming
-                ? AppColors.slate400
-                : (state == _StepState.done ? _color : Colors.white),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(top: 3, bottom: isLast ? 0 : 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontWeight: state == _StepState.current
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                      color: upcoming
+                          ? AppColors.textSecondary
+                          : AppColors.textPrimary,
+                    ),
+                  ),
+                  if (hint != null)
+                    Text(
+                      hint!,
+                      style: const TextStyle(
+                          color: AppColors.textSecondary, fontSize: 13),
+                    ),
+                ],
+              ),
+            ),
           ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: isCurrent ? FontWeight.w800 : FontWeight.w600,
-            color: isCurrent ? _color : AppColors.textSecondary,
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

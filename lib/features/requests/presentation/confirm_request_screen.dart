@@ -1,10 +1,14 @@
+import 'package:allo_service_pro/features/requests/data/orders_repository.dart';
 import 'package:flutter/material.dart';
 
 import 'package:allo_service_pro/core/theme/app_colors.dart';
+import 'package:allo_service_pro/features/professionals/data/professionals_repository.dart';
+import 'package:allo_service_pro/features/requests/application/order_photo_service.dart';
 import 'package:allo_service_pro/features/requests/application/request_store.dart';
 import 'package:allo_service_pro/features/requests/models/service_request.dart';
 import 'package:allo_service_pro/features/requests/presentation/request_sent_screen.dart';
 import 'package:allo_service_pro/shared/app_locale.dart';
+import 'package:allo_service_pro/shared/widgets/professional_card.dart';
 
 import '../../pro_dashboard/application/pro_availability_store.dart';
 
@@ -30,13 +34,21 @@ class _ConfirmRequestScreenState extends State<ConfirmRequestScreen> {
     final time =
         '${request.dateTime.hour.toString().padLeft(2, '0')}:${request.dateTime.minute.toString().padLeft(2, '0')}';
 
+    final pro = ProfessionalsRepository.byId(request.professionalId);
+    final price = pro == null
+        ? null
+        : ProfessionalCard.priceLabel(
+            context,
+            pricingType: pro.pricingType,
+            priceFrom: pro.priceFrom,
+          );
+
     return Scaffold(
-      backgroundColor: AppColors.slate900,
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: AppColors.slate800,
+        backgroundColor: Colors.white,
         title: Text(tr(context, fr: 'Récapitulatif', ar: 'ملخص'),
-            style: const TextStyle(color: Colors.white)),
-        iconTheme: const IconThemeData(color: Colors.white),
+            style: const TextStyle(color: AppColors.textPrimary)),
       ),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -46,36 +58,64 @@ class _ConfirmRequestScreenState extends State<ConfirmRequestScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                tr(context, fr: 'Votre demande', ar: 'طلبك'),
-                style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 24),
-              _Row(tr(context, fr: 'Service', ar: 'الخدمة'), service),
-              _Row(tr(context, fr: 'Professionnel', ar: 'المحترف'),
-                  request.professionalName),
-              _Row(tr(context, fr: 'Date', ar: 'التاريخ'), date),
-              _Row(tr(context, fr: 'Heure', ar: 'الوقت'), time),
-              _Row(tr(context, fr: 'Lieu', ar: 'المكان'), request.address),
-              if (request.message.isNotEmpty)
-                _Row(
-                    tr(context, fr: 'Message', ar: 'الرسالة'), request.message),
-              if (request.photoPaths.isNotEmpty)
-                _Row(
-                  tr(context, fr: 'Photos', ar: 'الصور'),
-                  '${request.photoPaths.length}',
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 2),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppColors.border),
                 ),
-              const SizedBox(height: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      service,
+                      style: const TextStyle(
+                          color: AppColors.textPrimary,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 14),
+                    _Row(
+                        Icons.person_rounded,
+                        tr(context, fr: 'Professionnel', ar: 'المحترف'),
+                        request.professionalName),
+                    _Row(
+                        Icons.calendar_month_rounded,
+                        tr(context, fr: 'Date et heure', ar: 'التاريخ والوقت'),
+                        '$date • $time'),
+                    _Row(
+                        Icons.location_on_rounded,
+                        tr(context, fr: 'Lieu', ar: 'المكان'),
+                        ownDirection(request.address)),
+                    if (request.message.isNotEmpty)
+                      _Row(
+                          Icons.notes_rounded,
+                          tr(context, fr: 'Message', ar: 'الرسالة'),
+                          request.message),
+                    if (request.photoPaths.isNotEmpty)
+                      _Row(
+                        Icons.photo_library_rounded,
+                        tr(context, fr: 'Photos', ar: 'الصور'),
+                        '${request.photoPaths.length}',
+                      ),
+                    if (price != null)
+                      _Row(
+                          Icons.sell_rounded,
+                          tr(context, fr: 'Tarif annoncé', ar: 'السعر المعلن'),
+                          price),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
               // ── Payment: STRICTLY CASH (non-interactive badge) ─────────
               // D17 / Flouci selectors were removed: the professional
               // collects the payment in cash at the end of the service.
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: AppColors.slate800,
+                  color: Colors.white,
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
                       color: AppColors.secondary.withValues(alpha: .4)),
@@ -93,7 +133,7 @@ class _ConfirmRequestScreenState extends State<ConfirmRequestScreen> {
                             tr(context,
                                 fr: 'Mode de paiement', ar: 'طريقة الدفع'),
                             style: const TextStyle(
-                                color: AppColors.slate400, fontSize: 13),
+                                color: AppColors.textSecondary, fontSize: 13),
                           ),
                           const SizedBox(height: 2),
                           Text(
@@ -101,7 +141,7 @@ class _ConfirmRequestScreenState extends State<ConfirmRequestScreen> {
                                 fr: 'Paiement en espèces',
                                 ar: 'نقداً عند التنفيذ'),
                             style: const TextStyle(
-                                color: Colors.white,
+                                color: AppColors.textPrimary,
                                 fontSize: 15,
                                 fontWeight: FontWeight.w800),
                           ),
@@ -146,6 +186,21 @@ class _ConfirmRequestScreenState extends State<ConfirmRequestScreen> {
                           // (locally) — no interactive selection anymore.
                           // AWAITED (CodeRabbit): the Supabase mirror settles
                           // before the user is told the order was sent.
+                          if (await OrdersRepository.amIBlocked() == true) {
+                            if (!context.mounted) return;
+                            setState(() => _isSubmitting = false);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(tr(
+                                  context,
+                                  fr: 'Votre compte est suspendu. Contactez le support.',
+                                  ar: 'تم تجميد حسابك. تواصل مع الدعم.',
+                                )),
+                                backgroundColor: AppColors.error,
+                              ),
+                            );
+                            return;
+                          }
                           final outcome = await RequestStore.addDetailed(
                             request.copyWith(paymentMethod: 'cash'),
                           );
@@ -188,6 +243,24 @@ class _ConfirmRequestScreenState extends State<ConfirmRequestScreen> {
                             );
                             return;
                           }
+                          // The order exists: its photos can now be sent. The
+                          // order stands even when they fail - say so.
+                          final messenger = ScaffoldMessenger.of(context);
+                          final photosFailed = tr(
+                            context,
+                            fr: "Demande envoyée, mais des photos n'ont pas pu être transmises. Envoyez-les dans le chat après l'acceptation.",
+                            ar: 'تم إرسال الطلب، لكن تعذّر إرسال بعض الصور. أرسلها في المحادثة بعد القبول.',
+                          );
+                          // Offline, the photos leave with the order.
+                          final missing =
+                              RequestStore.isWaitingForNetwork(request.id)
+                                  ? 0
+                                  : await OrderPhotoService.sendPhotos(request);
+                          if (missing > 0) {
+                            messenger.showSnackBar(
+                                SnackBar(content: Text(photosFailed)));
+                          }
+                          if (!context.mounted) return;
                           Navigator.pushAndRemoveUntil(
                             context,
                             MaterialPageRoute(
@@ -213,36 +286,37 @@ class _ConfirmRequestScreenState extends State<ConfirmRequestScreen> {
 }
 
 class _Row extends StatelessWidget {
-  const _Row(this.label, this.value);
+  const _Row(this.icon, this.label, this.value);
 
+  final IconData icon;
   final String label;
   final String value;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: AppColors.slate800,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label,
-                style:
-                    const TextStyle(color: AppColors.slate400, fontSize: 13)),
-            const SizedBox(height: 4),
-            Text(value,
-                style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 16)),
-          ],
-        ),
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 20, color: AppColors.slate400),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label,
+                    style: const TextStyle(
+                        color: AppColors.textSecondary, fontSize: 13)),
+                Text(value,
+                    style: const TextStyle(
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 15)),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

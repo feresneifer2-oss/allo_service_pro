@@ -25,7 +25,7 @@ class VoiceNotePlayer {
   // instead of touching a dead native handle.
   static bool _needsReseed = false;
 
-  /// Path of the note currently loaded (null = idle).
+  /// Path (or id) of the note currently loaded (null = idle).
   static ValueNotifier<String?> playingPath = ValueNotifier<String?>(null);
 
   /// True while the active note is audibly playing (false = paused).
@@ -89,7 +89,10 @@ class VoiceNotePlayer {
   /// the same native player from overlapping async gaps — a use-after-dispose
   /// crash. Every operation funnels through [_lifecycle], a FIFO chain, so
   /// teardown strictly serializes before any reseed that follows it.
-  static Future<void> toggle(String path, {BuildContext? context}) {
+  ///
+  /// [id] names the note when [path] is a temporary link: links change, and
+  /// the bubble must still recognise the note it started.
+  static Future<void> toggle(String path, {String? id, BuildContext? context}) {
     // CONTEXT CAPTURED SYNCHRONOUSLY (use_build_context_synchronously): the
     // messenger and the localized message are resolved HERE, before the FIFO
     // chain's async gap — no BuildContext ever crosses into [_toggle].
@@ -101,7 +104,7 @@ class VoiceNotePlayer {
         : tr(context,
             fr: 'Lecture audio indisponible', ar: 'تعذّر تشغيل الصوت');
     final next =
-        _lifecycle.then((_) => _toggle(path, messenger, unavailableMsg));
+        _lifecycle.then((_) => _toggle(path, id, messenger, unavailableMsg));
     // FIFO CHAIN (CodeRabbit): the chain must be REASSIGNED — leaving
     // [_lifecycle] untouched meant concurrent teardowns and toggles were NOT
     // serialized (a use-after-dispose crash window). The trailing swallow
@@ -112,13 +115,14 @@ class VoiceNotePlayer {
 
   static Future<void> _toggle(
     String path,
+    String? id,
     ScaffoldMessengerState? messenger,
     String? unavailableMsg,
   ) async {
     if (path.isEmpty) return;
     _ensureInit();
     try {
-      if (playingPath.value == path) {
+      if (playingPath.value == (id ?? path)) {
         if (isPlaying.value) {
           await _player.pause();
           isPlaying.value = false;
@@ -132,7 +136,7 @@ class VoiceNotePlayer {
       _durationMs = 0;
       progress.value = 0;
       elapsedSec.value = 0;
-      playingPath.value = path;
+      playingPath.value = id ?? path;
       // REMOTE-AWARE SOURCE (Supabase Storage migration): a note uploaded to
       // the shared `chat-media` bucket carries an https URL — audioplayers
       // needs a UrlSource for it. A local file keeps using DeviceFileSource,

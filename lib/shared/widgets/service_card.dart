@@ -73,16 +73,19 @@ class ServiceCard extends StatelessWidget {
                       ),
               ),
               const SizedBox(height: 10),
-              Expanded(
-                child: Center(
+              // One word per line at most: shrinks rather than being split.
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
                   child: Text(
-                    title,
+                    title.replaceAll(' ', '\n'),
                     textAlign: TextAlign.center,
                     maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 13,
+                      height: 1.2,
                       fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
                     ),
                   ),
                 ),

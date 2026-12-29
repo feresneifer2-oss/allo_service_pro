@@ -552,6 +552,25 @@ class TunisianLocations {
     return null;
   }
 
+  /// Governorate named in a free-form address, or `null`. The parts between
+  /// commas are tried from the last (the widest), then any whole word, so
+  /// that "Tunisia" is never read as "Tunis".
+  static TunisianLocation? fromAddress(String address) {
+    for (final part in address.split(RegExp('[,،]')).reversed) {
+      final hit = matchGovernorate(part.trim(), _norm(part));
+      if (hit != null) return hit;
+    }
+    final text = _norm(address);
+    for (final loc in locations) {
+      final name = RegExp.escape(_norm(loc.governorateFr));
+      if (address.contains(loc.governorateAr) ||
+          RegExp('(^|[^a-z])$name([^a-z]|\$)').hasMatch(text)) {
+        return loc;
+      }
+    }
+    return null;
+  }
+
   static String _norm(String value) {
     var v = value.trim().toLowerCase();
     const accents = {

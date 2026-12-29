@@ -62,6 +62,9 @@ void main() {
     // ── Tab 0 (Professionnels): open the responsive proof dialog ──
     final docButton = find.byTooltip('Voir le document');
     expect(docButton, findsWidgets, reason: 'proof button must be rendered');
+    // The whole page scrolls: on such a small screen the card is below.
+    await tester.ensureVisible(docButton.first);
+    await tester.pumpAndSettle();
     await tester.tap(docButton.first);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull,

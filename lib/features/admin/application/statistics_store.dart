@@ -1,6 +1,8 @@
 import '../../requests/application/request_store.dart';
 import '../../requests/models/service_request.dart';
+import '../../../core/data/tunisian_locations.dart';
 import '../../../core/models/request_status.dart';
+import 'admin_store.dart';
 
 class StatisticsStore {
   StatisticsStore._();
@@ -20,29 +22,9 @@ class StatisticsStore {
     final Map<String, int> regionStats = {};
 
     for (final request in RequestStore.requests.value) {
-      // Extract region from address (simplified logic)
-      final address = request.address.toLowerCase();
-      String region = 'Autre';
-
-      if (address.contains('tunis')) {
-        region = 'Tunis';
-      } else if (address.contains('ariana')) {
-        region = 'Ariana';
-      } else if (address.contains('ben arous')) {
-        region = 'Ben Arous';
-      } else if (address.contains('manouba')) {
-        region = 'Manouba';
-      } else if (address.contains('nabeul')) {
-        region = 'Nabeul';
-      } else if (address.contains('bizerte')) {
-        region = 'Bizerte';
-      } else if (address.contains('sousse')) {
-        region = 'Sousse';
-      } else if (address.contains('sfax')) {
-        region = 'Sfax';
-      } else if (address.contains('gabès')) {
-        region = 'Gabès';
-      }
+      final region =
+          TunisianLocations.fromAddress(request.address)?.governorateFr ??
+              'Autre';
 
       regionStats[region] = (regionStats[region] ?? 0) + 1;
     }
@@ -75,14 +57,8 @@ class StatisticsStore {
     return totalRating / ratedRequests.length;
   }
 
-  static int getTotalRevenue() {
-    // Simplified revenue calculation (10 tokens per accepted request)
-    final acceptedRequests = RequestStore.requests.value
-        .where((r) => r.status == RequestStatus.accepted)
-        .length;
-
-    return acceptedRequests * 10; // Assuming 10 DT per request
-  }
+  /// The platform earns the subscriptions; tokens are free.
+  static int getTotalRevenue() => AdminStore.cashRevenueTnd;
 
   static List<ServiceRequest> getRecentRequests(int limit) {
     return RequestStore.requests.value.take(limit).toList();

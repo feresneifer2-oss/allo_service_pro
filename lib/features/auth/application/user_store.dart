@@ -110,6 +110,8 @@ class UserModel {
       isProfessional && !verificationStatus.isApproved;
 
   UserModel copyWith({
+    String? name,
+    String? phone,
     UserRole? role,
     String? proCode,
     String? governorateAr,
@@ -141,8 +143,8 @@ class UserModel {
   }) =>
       UserModel(
         id: id,
-        name: name,
-        phone: phone,
+        name: name ?? this.name,
+        phone: phone ?? this.phone,
         email: email,
         role: role ?? this.role,
         proCode: clearProCode ? null : (proCode ?? this.proCode),
@@ -369,7 +371,11 @@ class UserStore {
     bool clearRejectionReason = false,
   }) async {
     user.value = UserModel(
-      id: id ?? 'user_${DateTime.now().microsecondsSinceEpoch}',
+      // The authenticated account always wins: a made-up id would not match
+      // the orders and messages the server stamps with the real one.
+      id: SupabaseAuthService.currentUserId ??
+          id ??
+          'user_${DateTime.now().microsecondsSinceEpoch}',
       name: name,
       phone: phone,
       // IMMUTABLE by default: an omitted (or blank) [email] PRESERVES the
@@ -1237,6 +1243,23 @@ class UserStore {
       }
     }
     return true;
+  }
+
+  /// Name and phone edited from the profile page.
+  static Future<void> updateContact({
+    required String name,
+    required String phone,
+  }) async {
+    final current = user.value;
+    if (current == null) return;
+    user.value = current.copyWith(name: name, phone: phone);
+    final key = current.email?.trim().toLowerCase();
+    final account = key == null ? null : _accounts[key];
+    if (key != null && account != null) {
+      _accounts[key] = account.copyWith(name: name, phone: phone);
+      await _persistAccounts();
+    }
+    await persistToPrefs();
   }
 
   static Future<void> setRole(UserRole role) async {

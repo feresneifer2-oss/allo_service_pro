@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:allo_service_pro/core/theme/app_colors.dart';
+import 'package:allo_service_pro/features/account/account_block.dart';
 import 'package:allo_service_pro/features/admin/application/admin_store.dart';
 import 'package:allo_service_pro/features/auth/application/user_store.dart';
 import 'package:allo_service_pro/features/auth/presentation/welcome_screen.dart';
@@ -9,6 +11,7 @@ import 'package:allo_service_pro/features/profile/presentation/customer_profile_
 import 'package:allo_service_pro/features/requests/presentation/request_list_screen.dart';
 import 'package:allo_service_pro/features/search/presentation/search_screen.dart';
 import 'package:allo_service_pro/shared/app_locale.dart';
+import 'package:allo_service_pro/shared/widgets/support_info.dart';
 
 class ClientShell extends StatefulWidget {
   const ClientShell({super.key});
@@ -17,7 +20,7 @@ class ClientShell extends StatefulWidget {
   State<ClientShell> createState() => _ClientShellState();
 }
 
-class _ClientShellState extends State<ClientShell> {
+class _ClientShellState extends State<ClientShell> with ClosesPagesWhenBlocked {
   int _index = 0;
 
   final _screens = const [
@@ -31,13 +34,14 @@ class _ClientShellState extends State<ClientShell> {
   @override
   Widget build(BuildContext context) {
     final me = UserStore.user.value;
-    return ValueListenableBuilder<List<String>>(
-      // Reactive ban gate: the instant an admin suspends this client, the
-      // whole shell is swapped for a locked screen — and back the moment the
-      // account is re-activated. No app restart or pull-to-refresh needed.
-      valueListenable: AdminStore.suspendedClients,
-      builder: (_, suspended, __) {
-        if (me != null && suspended.contains(me.id)) {
+    return ListenableBuilder(
+      // Ban gate: the shell is swapped for a locked screen while the server
+      // says the account is frozen, and back once it is re-activated.
+      listenable:
+          Listenable.merge([AccountBlock.blocked, AdminStore.suspendedClients]),
+      builder: (_, __) {
+        if (AccountBlock.blocked.value ||
+            AdminStore.isClientSuspended(me?.id)) {
           return const _AccountLockedScreen();
         }
         return _buildShell(context);
@@ -103,90 +107,95 @@ class _AccountLockedScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.slate900,
-      body: SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.lock_rounded,
-                    color: AppColors.error, size: 72),
-                const SizedBox(height: 16),
-                Text(
-                  tr(context, fr: 'Compte suspendu', ar: 'الحساب مجمَّد'),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 22,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  tr(context,
-                      fr: 'Votre compte a été suspendu par l\'administration. '
-                          'Contacter le support pour plus de détails.',
-                      ar: 'تم تجميد حسابك من طرف الإدارة. '
-                          'راسل الدعم الفني للمزيد من التفاصيل.'),
-                  textAlign: TextAlign.center,
-                  style:
-                      const TextStyle(color: AppColors.slate400, fontSize: 14),
-                ),
-                const SizedBox(height: 32),
-                // Escape hatch: a suspended user is NOT trapped — they can
-                // always wipe the local session and land back on the auth
-                // entry point (same flow as the settings LogoutTile).
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    // GUARDED NAVIGATION: on a `false` the persisted cleanup
-                    // failed — the session stays ALIVE, so navigating to
-                    // Welcome would strand the user. Surface a retry prompt.
-                    final messenger = ScaffoldMessenger.of(context);
-                    final signedOut = await UserStore.signOutAndReset();
-                    if (!context.mounted) return;
-                    if (!signedOut) {
-                      messenger.showSnackBar(
-                        SnackBar(
-                          content: Text(tr(context,
-                              fr: 'Déconnexion impossible pour le moment — réessayez.',
-                              ar: 'تعذّر تسجيل الخروج حالياً — حاول مجدداً.')),
-                          backgroundColor: AppColors.error,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: Scaffold(
+          backgroundColor: AppColors.slate900,
+          body: SafeArea(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.lock_rounded,
+                        color: AppColors.error, size: 72),
+                    const SizedBox(height: 16),
+                    Text(
+                      tr(context, fr: 'Compte suspendu', ar: 'الحساب مجمَّد'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 22,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      tr(context,
+                          fr: 'Votre compte a été suspendu par l\'administration. '
+                              'Contacter le support pour plus de détails.',
+                          ar: 'تم تجميد حسابك من طرف الإدارة. '
+                              'راسل الدعم الفني للمزيد من التفاصيل.'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          color: AppColors.slate400, fontSize: 14),
+                    ),
+                    const SizedBox(height: 24),
+                    const SupportInfo(),
+                    const SizedBox(height: 24),
+                    // Escape hatch: a suspended user is NOT trapped — they can
+                    // always wipe the local session and land back on the auth
+                    // entry point (same flow as the settings LogoutTile).
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        // GUARDED NAVIGATION: on a `false` the persisted cleanup
+                        // failed — the session stays ALIVE, so navigating to
+                        // Welcome would strand the user. Surface a retry prompt.
+                        final messenger = ScaffoldMessenger.of(context);
+                        final signedOut = await UserStore.signOutAndReset();
+                        if (!context.mounted) return;
+                        if (!signedOut) {
+                          messenger.showSnackBar(
+                            SnackBar(
+                              content: Text(tr(context,
+                                  fr: 'Déconnexion impossible pour le moment — réessayez.',
+                                  ar: 'تعذّر تسجيل الخروج حالياً — حاول مجدداً.')),
+                              backgroundColor: AppColors.error,
+                            ),
+                          );
+                          return;
+                        }
+                        Navigator.pushAndRemoveUntil(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => const WelcomeScreen()),
+                          (route) => false,
+                        );
+                      },
+                      icon: const Icon(Icons.logout_rounded, size: 18),
+                      label: Text(
+                        tr(context, fr: 'Déconnexion', ar: 'تسجيل الخروج'),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
                         ),
-                      );
-                      return;
-                    }
-                    Navigator.pushAndRemoveUntil(
-                      context,
-                      MaterialPageRoute(builder: (_) => const WelcomeScreen()),
-                      (route) => false,
-                    );
-                  },
-                  icon: const Icon(Icons.logout_rounded, size: 18),
-                  label: Text(
-                    tr(context, fr: 'Déconnexion', ar: 'تسجيل الخروج'),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 14,
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.error,
+                        side: const BorderSide(color: AppColors.error),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 24, vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
                     ),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.error,
-                    side: const BorderSide(color: AppColors.error),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 24, vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
-        ),
-      ),
-    );
+        ));
   }
 }

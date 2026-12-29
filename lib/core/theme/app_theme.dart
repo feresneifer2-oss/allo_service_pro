@@ -11,9 +11,21 @@ class AppTheme {
     colorScheme: ColorScheme.fromSeed(
       seedColor: AppColors.primary,
       brightness: Brightness.light,
+    ).copyWith(
+      primary: AppColors.primary,
+      surface: Colors.white,
+      surfaceContainerLowest: Colors.white,
+      surfaceContainerLow: Colors.white,
+      surfaceContainer: Colors.white,
+      surfaceContainerHigh: Colors.white,
+      surfaceContainerHighest: AppColors.background,
+      outline: AppColors.slate400,
+      outlineVariant: AppColors.border,
     ),
     appBarTheme: const AppBarTheme(
-      backgroundColor: Colors.transparent,
+      // Transparent WHITE, not Colors.transparent (transparent black): the
+      // AppBar picks dark status bar icons from this color's brightness.
+      backgroundColor: Color(0x00FFFFFF),
       elevation: 0,
       centerTitle: true,
       surfaceTintColor: Colors.transparent,
@@ -29,6 +41,20 @@ class AppTheme {
         ),
         textStyle: const TextStyle(
           fontSize: 16,
+          fontWeight: FontWeight.w600,
+          fontFamily: 'Poppins',
+        ),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(64, 48),
+        side: const BorderSide(color: AppColors.slate400),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+        ),
+        textStyle: const TextStyle(
+          fontSize: 15,
           fontWeight: FontWeight.w600,
           fontFamily: 'Poppins',
         ),
@@ -89,7 +115,9 @@ class AppTheme {
       ),
       bodyMedium: TextStyle(
         fontSize: 15,
-        color: AppColors.textSecondary,
+        // Every unstyled Text inherits this: secondary text asks for its
+        // lighter color explicitly.
+        color: AppColors.textPrimary,
       ),
     ),
   );

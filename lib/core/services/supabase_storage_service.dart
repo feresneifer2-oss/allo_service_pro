@@ -77,6 +77,20 @@ class SupabaseStorageService {
     );
   }
 
+  /// Removes one of the caller's own documents (a photo taken back before the
+  /// form is sent). Best-effort.
+  static Future<void> deleteDocument(String storagePath) async {
+    if (!isConfigured) return;
+    try {
+      await Supabase.instance.client.storage
+          .from(documentsBucket)
+          .remove([storagePath]);
+    } catch (e, st) {
+      AppErrorHandler.report(e, st,
+          context: 'SupabaseStorageService.deleteDocument');
+    }
+  }
+
   /// Uploads a chat media file (photo / voice note) to the PRIVATE
   /// `chat-media` bucket and returns its STORAGE PATH (null on failure).
   /// The caller must resolve a signed URL via [createChatMediaSignedUrl]
@@ -113,17 +127,39 @@ class SupabaseStorageService {
     }
   }
 
-  /// Signed, time-limited read URL for a PRIVATE chat media file.
+  static final Map<String, (String, DateTime)> _documentUrls = {};
+
+  /// [createDocumentSignedUrl], reused while it is still valid so a gallery
+  /// does not ask for (and re-download) the same photo on every visit.
+  static Future<String?> cachedDocumentUrl(String storagePath) async {
+    final hit = _documentUrls[storagePath];
+    if (hit != null && hit.$2.isAfter(DateTime.now())) return hit.$1;
+    final url = await createDocumentSignedUrl(storagePath);
+    if (url != null) {
+      _documentUrls[storagePath] =
+          (url, DateTime.now().add(const Duration(minutes: 50)));
+    }
+    return url;
+  }
+
+  static final Map<String, (String, DateTime)> _chatUrls = {};
+
+  /// Signed, time-limited read URL for a PRIVATE chat media file, reused while
+  /// it is still valid: the list is rebuilt at every new message.
   /// [expiresIn] defaults to 1 hour.
   static Future<String?> createChatMediaSignedUrl(
     String storagePath, {
     Duration expiresIn = const Duration(hours: 1),
   }) async {
     if (!isConfigured) return null;
+    final hit = _chatUrls[storagePath];
+    if (hit != null && hit.$2.isAfter(DateTime.now())) return hit.$1;
     try {
-      return await Supabase.instance.client.storage
+      final url = await Supabase.instance.client.storage
           .from(chatMediaBucket)
           .createSignedUrl(storagePath, expiresIn.inSeconds);
+      _chatUrls[storagePath] = (url, DateTime.now().add(expiresIn * 0.8));
+      return url;
     } catch (e, st) {
       AppErrorHandler.report(e, st,
           context: 'SupabaseStorageService.createChatMediaSignedUrl');

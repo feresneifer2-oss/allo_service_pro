@@ -63,14 +63,13 @@ void main() {
     expect(LegalTexts.privacyAr, isNot(contains('البيانات الجمعة')));
   });
 
-  test('privacy deletion terms match the actual UI options (logout wipe)', () {
-    // The UI has NO remote account-deletion action — only profile editing
-    // and logout-with-local-wipe. The legal text must not promise deletion.
-    expect(LegalTexts.privacyAr, isNot(contains('حذف حسابك')));
+  test('privacy deletion terms match the actual UI options (delete + logout)', () {
+    // The profile offers account deletion, editing and logout-with-local-wipe.
+    expect(LegalTexts.privacyAr, contains('حذف حسابك'));
     expect(LegalTexts.privacyAr, contains('تسجيل الخروج'));
     expect(LegalTexts.privacyAr, contains('تعديل بياناتك'));
 
-    expect(LegalTexts.privacyFr, isNot(contains('supprimer votre compte')));
+    expect(LegalTexts.privacyFr, contains('supprimer votre compte'));
     expect(LegalTexts.privacyFr, contains('Déconnexion'));
     expect(LegalTexts.privacyFr, contains('modifier vos données'));
   });

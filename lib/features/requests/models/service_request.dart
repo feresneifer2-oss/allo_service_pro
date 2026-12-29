@@ -69,6 +69,7 @@ class ServiceRequest {
     double? rating,
     String? reviewComment,
     String? paymentMethod,
+    List<String>? photoPaths,
 
     /// Phase 3K: carried verbatim (like `professionalId`) so the re-key
     /// seam and every status/rating patch keep the captured identity. A
@@ -89,7 +90,7 @@ class ServiceRequest {
       dateTime: dateTime,
       address: address,
       message: message,
-      photoPaths: photoPaths,
+      photoPaths: photoPaths ?? this.photoPaths,
       paymentMethod: paymentMethod ?? this.paymentMethod,
       status: status ?? this.status,
       rating: rating ?? this.rating,

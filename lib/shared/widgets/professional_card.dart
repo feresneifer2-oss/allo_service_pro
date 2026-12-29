@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:allo_service_pro/core/theme/app_colors.dart';
 import 'package:allo_service_pro/shared/app_locale.dart';
+import 'package:allo_service_pro/shared/widgets/initials_avatar.dart';
 
 class ProfessionalCard extends StatelessWidget {
   const ProfessionalCard({
@@ -29,7 +30,7 @@ class ProfessionalCard extends StatelessWidget {
   final bool available;
   final String buttonText;
 
-  /// Starting price in TND — rendered as a gold-bordered price chip.
+  /// Starting price in TND — rendered next to the button.
   final int? priceFrom;
 
   /// How the price is charged: 'hourly', 'fixed' or 'quote'. Only 'hourly'
@@ -37,255 +38,153 @@ class ProfessionalCard extends StatelessWidget {
   final String pricingType;
   final VoidCallback? onPressed;
 
+  /// Starting price as clients read it, or `null` when the pro set none.
+  static String? priceLabel(
+    BuildContext context, {
+    required String pricingType,
+    required int? priceFrom,
+  }) {
+    // Quote-based pros: no numeric price is ever shown.
+    if (pricingType == 'quote') {
+      return tr(context, fr: 'Sur devis', ar: 'حسب الطلب');
+    }
+    if (priceFrom == null) return null;
+    final hourly = pricingType == 'hourly';
+    return tr(
+      context,
+      fr: hourly ? 'dès $priceFrom DT/h' : 'dès $priceFrom DT',
+      ar: hourly
+          ? 'ابتداءً من $priceFrom د.ت/ساعة'
+          : 'ابتداءً من $priceFrom د.ت',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final price =
+        priceLabel(context, pricingType: pricingType, priceFrom: priceFrom);
     return Container(
-      margin: const EdgeInsets.only(bottom: 18),
+      margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: .05),
-            blurRadius: 12,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        border: Border.all(color: AppColors.border),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              color: AppColors.primarySurface,
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: const Icon(
-              Icons.person_rounded,
-              color: AppColors.blue600,
-              size: 34,
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 16.5,
-                          fontWeight: FontWeight.w800,
-                          height: 1.15,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  profession,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: AppColors.textSecondary,
-                    fontSize: 13.5,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    // PHASE 7-3a: offline badge — mirrors search_screen's
-                    // "Indisponible" chip (error-tinted, first in the Wrap).
-                    if (!available) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: AppColors.error.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.block_rounded,
-                                size: 12, color: AppColors.error),
-                            const SizedBox(width: 4),
-                            Text(
-                              tr(context, fr: 'Indisponible', ar: 'غير متاح'),
-                              style: const TextStyle(
-                                color: AppColors.error,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    // Trust badge: identity card verified by the admin
-                    // (بطاقة هويّة مفعلة / CIN Vérifié).
-                    if (verified)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFECFDF5),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: const Color(0xFF057A55)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.verified_user_rounded,
-                                size: 14, color: Color(0xFF057A55)),
-                            const SizedBox(width: 4),
-                            Flexible(
-                              child: Text(
-                                tr(context,
-                                    fr: 'CIN Vérifié', ar: 'بطاقة هويّة مفعلة'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: Color(0xFF057A55),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    // Gold rating badge (Uber-style ★ 4.9).
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFC107).withValues(alpha: .18),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: const Color(0xFFFFC107),
-                          width: 1,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.star_rounded,
-                              size: 14, color: Color(0xFFB8860B)),
-                          const SizedBox(width: 3),
-                          Flexible(
-                            child: Text(
-                              rating.toStringAsFixed(1),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFF8A6D00),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    _InfoChip(
-                      icon: Icons.location_on_rounded,
-                      iconColor: AppColors.error,
-                      text: location,
-                    ),
-                    if (pricingType == 'quote')
-                      // Quote-based pros: NO numeric price is ever rendered
-                      // or exposed — only the explicit "Sur devis" badge.
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: AppColors.primarySurface,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          tr(context, fr: 'Sur devis', ar: 'حسب الطلب'),
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.primary,
-                          ),
-                        ),
-                      )
-                    else if (priceFrom != null)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: AppColors.primarySurface,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          // Localized price badge: "dès X DT" / FR,
-                          // "ابتداءً من X د.ت" / AR — with the per-hour unit
-                          // appended only for hourly pricing.
-                          tr(
-                            context,
-                            fr: pricingType == 'hourly'
-                                ? 'dès $priceFrom DT/h'
-                                : 'dès $priceFrom DT',
-                            ar: pricingType == 'hourly'
-                                ? 'ابتداءً من $priceFrom د.ت/ساعة'
-                                : 'ابتداءً من $priceFrom د.ت',
-                          ),
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.primary,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          // Flexible so the CTA shrinks on narrow screens instead of
-          // pushing the content column into a RIGHT OVERFLOW.
-          Flexible(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 96),
-              child: SizedBox(
-                width: double.infinity,
-                height: 42,
-                child: ElevatedButton(
-                  onPressed: available ? (onPressed ?? () {}) : null,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor:
-                        available ? AppColors.secondary : Colors.grey,
-                    disabledBackgroundColor: Colors.grey,
-                  ),
-                  child: Text(
-                    buttonText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              InitialsAvatar(
+                name: name,
+                radius: 28,
+                textStyle: const TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primary,
                 ),
               ),
-            ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      profession,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 6,
+                      children: [
+                        // A pro without reviews is new, not rated zero.
+                        _InfoChip(
+                          icon: Icons.star_rounded,
+                          color: AppColors.warning,
+                          text: rating > 0
+                              ? rating.toStringAsFixed(1)
+                              : tr(context, fr: 'Nouveau', ar: 'جديد'),
+                        ),
+                        if (location.trim().isNotEmpty)
+                          _InfoChip(
+                            icon: Icons.location_on_rounded,
+                            color: AppColors.slate400,
+                            text: location,
+                          ),
+                        // Identity card checked by the administrator.
+                        if (verified)
+                          _InfoChip(
+                            icon: Icons.verified_user_rounded,
+                            color: const Color(0xFF057A55),
+                            text: tr(context,
+                                fr: 'CIN Vérifié', ar: 'بطاقة هويّة مفعلة'),
+                          ),
+                        if (!available)
+                          _InfoChip(
+                            icon: Icons.block_rounded,
+                            color: AppColors.error,
+                            text:
+                                tr(context, fr: 'Indisponible', ar: 'غير متاح'),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: price == null
+                    ? const SizedBox.shrink()
+                    : Text(
+                        price,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+              ),
+              const SizedBox(width: 12),
+              ElevatedButton(
+                onPressed: available ? (onPressed ?? () {}) : null,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.secondary,
+                  minimumSize: const Size(112, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+                child: Text(
+                  buttonText,
+                  maxLines: 1,
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -296,12 +195,12 @@ class ProfessionalCard extends StatelessWidget {
 class _InfoChip extends StatelessWidget {
   const _InfoChip({
     required this.icon,
-    required this.iconColor,
+    required this.color,
     required this.text,
   });
 
   final IconData icon;
-  final Color iconColor;
+  final Color color;
   final String text;
 
   @override
@@ -309,7 +208,7 @@ class _InfoChip extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 18, color: iconColor),
+        Icon(icon, size: 16, color: color),
         const SizedBox(width: 4),
         Flexible(
           child: Text(
@@ -319,7 +218,7 @@ class _InfoChip extends StatelessWidget {
             style: const TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
-              color: AppColors.slate800,
+              color: AppColors.textPrimary,
             ),
           ),
         ),

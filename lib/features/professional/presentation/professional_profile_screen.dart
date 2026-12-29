@@ -12,7 +12,7 @@ import 'package:allo_service_pro/features/requests/presentation/create_request_s
 import 'package:allo_service_pro/features/pro_dashboard/application/pro_profile_store.dart';
 import 'package:allo_service_pro/shared/app_locale.dart';
 import 'package:allo_service_pro/shared/localization/app_localizations.dart';
-import 'package:allo_service_pro/shared/widgets/app_image.dart';
+import 'package:allo_service_pro/shared/widgets/document_image.dart';
 
 class ProfessionalProfileScreen extends StatefulWidget {
   const ProfessionalProfileScreen({
@@ -39,7 +39,9 @@ class _ProfessionalProfileScreenState extends State<ProfessionalProfileScreen> {
 
   Future<void> _loadReviews() async {
     final reviews = await ProfileRepository.fetchProReviews(
-      proId: widget.professionalId,
+      // The screen id can be the PRO code; the server only knows the account.
+      proId: ProfessionalsRepository.byId(widget.professionalId)?.authUid ??
+          widget.professionalId,
       limit: 20,
     );
     // Phase 4E: refresh the aggregate (rating / reviewCount) from the server
@@ -296,19 +298,24 @@ class _ProfessionalProfileScreenState extends State<ProfessionalProfileScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  _Section(
-                    title: tr(context, fr: 'Expérience', ar: 'الخبرة'),
-                    child: Text(
-                      tr(context,
-                          fr: '${finalPro.experienceYears} ans',
-                          ar: '${finalPro.experienceYears} سنوات'),
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimary,
-                          fontSize: 16),
+                  // 0 = not told: better no line than a made-up number.
+                  if (finalPro.experienceYears > 0) ...[
+                    _Section(
+                      title: tr(context, fr: 'Expérience', ar: 'الخبرة'),
+                      child: Text(
+                        tr(context,
+                            fr: finalPro.experienceYears == 1
+                                ? '1 an'
+                                : '${finalPro.experienceYears} ans',
+                            ar: '${finalPro.experienceYears} سنوات'),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.textPrimary,
+                            fontSize: 16),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 16),
+                    const SizedBox(height: 16),
+                  ],
                   _Section(
                     title: tr(context, fr: 'À propos', ar: 'نبذة'),
                     child: Text(about,
@@ -365,7 +372,7 @@ class _ProfessionalProfileScreenState extends State<ProfessionalProfileScreen> {
                                       // placeholder silently ignored the
                                       // stored paths; it now only appears
                                       // when a photo fails to decode.
-                                      AppImage(
+                                      DocumentImage(
                                         finalPro.workImages[index],
                                         fit: BoxFit.cover,
                                         errorIcon: Icons.image_outlined,
@@ -418,7 +425,9 @@ class _ProfessionalProfileScreenState extends State<ProfessionalProfileScreen> {
                             }),
                             const SizedBox(width: 8),
                             Text(
-                              '${finalPro.rating} (${finalPro.reviewCount})',
+                              finalPro.reviewCount == 0
+                                  ? '(0)'
+                                  : '${finalPro.rating.toStringAsFixed(1)} (${finalPro.reviewCount})',
                               style:
                                   const TextStyle(fontWeight: FontWeight.w700),
                             ),
@@ -584,7 +593,7 @@ class _HeaderCard extends StatelessWidget {
             radius: 42,
             backgroundColor: AppColors.primarySurface,
             child: Text(
-              name.substring(0, 1).toUpperCase(),
+              (name.trim().isEmpty ? '?' : name.trim()[0]).toUpperCase(),
               style: const TextStyle(
                   fontSize: 32,
                   fontWeight: FontWeight.bold,
@@ -595,9 +604,13 @@ class _HeaderCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(name,
-                  style: const TextStyle(
-                      fontSize: 22, fontWeight: FontWeight.w800)),
+              Flexible(
+                child: Text(name,
+                    maxLines: 2,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                        fontSize: 22, fontWeight: FontWeight.w800)),
+              ),
               if (verified) ...const [
                 SizedBox(width: 6),
                 Icon(Icons.verified_rounded,
@@ -614,8 +627,12 @@ class _HeaderCard extends StatelessWidget {
             runSpacing: 8,
             alignment: WrapAlignment.center,
             children: [
-              _Chip(Icons.star_rounded, AppColors.secondary,
-                  rating.toStringAsFixed(1)),
+              _Chip(
+                  Icons.star_rounded,
+                  AppColors.secondary,
+                  rating > 0
+                      ? rating.toStringAsFixed(1)
+                      : tr(context, fr: 'Nouveau', ar: 'جديد')),
               _Chip(Icons.location_on_rounded, AppColors.error, location),
               _Chip(
                 Icons.work_outline_rounded,
@@ -631,8 +648,12 @@ class _HeaderCard extends StatelessWidget {
                     : priceFrom == null
                         ? '-'
                         : pricingType == 'hourly'
-                            ? '$priceFrom DT / H'
-                            : '$priceFrom DT',
+                            ? tr(context,
+                                fr: 'dès $priceFrom DT/h',
+                                ar: 'ابتداءً من $priceFrom د.ت/ساعة')
+                            : tr(context,
+                                fr: 'dès $priceFrom DT',
+                                ar: 'ابتداءً من $priceFrom د.ت'),
               ),
             ],
           ),

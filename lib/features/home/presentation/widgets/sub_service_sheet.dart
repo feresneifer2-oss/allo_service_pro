@@ -114,7 +114,7 @@ void showSubServiceSheet(
                         style:
                             ElevatedButton.styleFrom(padding: EdgeInsets.zero),
                         child: Text(
-                          tr(context, fr: "Reserver", ar: "احجز"),
+                          tr(context, fr: "Réserver", ar: "احجز"),
                           style: const TextStyle(fontSize: 12),
                         ),
                       ),

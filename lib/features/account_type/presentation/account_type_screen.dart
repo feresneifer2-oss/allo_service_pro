@@ -4,6 +4,7 @@ import 'package:allo_service_pro/core/navigation/client_shell.dart';
 import 'package:allo_service_pro/core/navigation/pro_shell.dart';
 import 'package:allo_service_pro/shared/app_locale.dart';
 import 'package:allo_service_pro/features/auth/application/user_store.dart';
+import 'package:allo_service_pro/features/auth/data/profile_repository.dart';
 import 'package:allo_service_pro/features/pro_registration/presentation/pro_registration_screen.dart';
 
 class AccountTypeScreen extends StatefulWidget {
@@ -21,7 +22,6 @@ class _AccountTypeScreenState extends State<AccountTypeScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: Colors.transparent,
         elevation: 0,
       ),
       body: SafeArea(
@@ -52,7 +52,7 @@ class _AccountTypeScreenState extends State<AccountTypeScreen> {
                 ),
                 style: const TextStyle(
                   fontSize: 17,
-                  color: Colors.grey,
+                  color: AppColors.textSecondary,
                 ),
               ),
               const SizedBox(height: 35),
@@ -95,9 +95,12 @@ class _AccountTypeScreenState extends State<AccountTypeScreen> {
                           final selection = selectedType;
                           if (selection == null) return;
                           final isClient = selection == 'client';
-                          await UserStore.setRole(
-                            isClient ? UserRole.client : UserRole.professional,
-                          );
+                          // A professional is announced by the registration
+                          // form: until it is sent, the choice stays open.
+                          if (isClient) {
+                            await UserStore.setRole(UserRole.client);
+                            await ProfileRepository.saveOwnRole('client');
+                          }
                           if (!context.mounted) return;
                           if (isClient) {
                             Navigator.pushReplacement(
@@ -113,13 +116,21 @@ class _AccountTypeScreenState extends State<AccountTypeScreen> {
                             final hasProAccount = account != null &&
                                 (account.proCode?.isNotEmpty ?? false);
 
-                            Navigator.pushReplacement(
+                            if (hasProAccount) {
+                              Navigator.pushReplacement(
+                                context,
+                                MaterialPageRoute(
+                                    builder: (_) => const ProShell()),
+                              );
+                              return;
+                            }
+                            // Pushed, not replaced: whoever tapped the wrong
+                            // card can come back.
+                            Navigator.push(
                               context,
                               MaterialPageRoute(
-                                builder: (_) => hasProAccount
-                                    ? const ProShell()
-                                    : const ProRegistrationScreen(),
-                              ),
+                                  builder: (_) =>
+                                      const ProRegistrationScreen()),
                             );
                           }
                         },

@@ -3,9 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:allo_service_pro/core/models/request_status.dart';
 import 'package:allo_service_pro/core/theme/app_colors.dart';
 import 'package:allo_service_pro/features/chat/presentation/chat_screen.dart';
+import 'package:allo_service_pro/features/chat/presentation/widgets/chat_closed_notice.dart';
 import 'package:allo_service_pro/features/rating/presentation/rating_screen.dart';
 import 'package:allo_service_pro/features/requests/application/request_store.dart';
 import 'package:allo_service_pro/features/requests/models/service_request.dart';
+import 'package:allo_service_pro/features/requests/presentation/widgets/cancel_request_button.dart';
+import 'package:allo_service_pro/features/requests/presentation/widgets/order_photos_strip.dart';
 import 'package:allo_service_pro/shared/app_locale.dart';
 import 'package:allo_service_pro/shared/widgets/info_tile.dart';
 import 'package:allo_service_pro/shared/widgets/primary_action_button.dart';
@@ -26,7 +29,10 @@ class RequestDetailScreen extends StatelessWidget {
         if (request == null) {
           return Scaffold(
             appBar: AppBar(),
-            body: const Center(child: Text('Request not found')),
+            body: Center(
+              child: Text(tr(context,
+                  fr: 'Demande introuvable', ar: 'الطلب غير موجود')),
+            ),
           );
         }
 
@@ -38,9 +44,9 @@ class RequestDetailScreen extends StatelessWidget {
             '${request.dateTime.hour.toString().padLeft(2, '0')}:${request.dateTime.minute.toString().padLeft(2, '0')}';
 
         return Scaffold(
-          backgroundColor: AppColors.slate900,
+          backgroundColor: AppColors.background,
           appBar: AppBar(
-            backgroundColor: AppColors.slate800,
+            backgroundColor: Colors.white,
             title: Text(tr(context, fr: 'Ma demande', ar: 'طلبي')),
           ),
           body: SafeArea(
@@ -49,6 +55,7 @@ class RequestDetailScreen extends StatelessWidget {
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: const EdgeInsets.all(20),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
                     children: [
@@ -56,7 +63,7 @@ class RequestDetailScreen extends StatelessWidget {
                         child: Text(
                           service,
                           style: const TextStyle(
-                              color: Colors.white,
+                              color: AppColors.textPrimary,
                               fontSize: 22,
                               fontWeight: FontWeight.w800),
                         ),
@@ -68,7 +75,7 @@ class RequestDetailScreen extends StatelessWidget {
                   Text(
                     request.professionalName,
                     style: const TextStyle(
-                        color: AppColors.slate400, fontSize: 16),
+                        color: AppColors.textSecondary, fontSize: 16),
                   ),
                   const SizedBox(height: 20),
                   // Uber-style live progress: Pending ➔ Accepted ➔ En Route
@@ -77,24 +84,28 @@ class RequestDetailScreen extends StatelessWidget {
                   const SizedBox(height: 24),
                   InfoTile(
                     icon: Icons.calendar_month_rounded,
-                    variant: InfoTileVariant.dark,
                     label:
                         tr(context, fr: 'Date & Heure', ar: 'التاريخ والوقت'),
                     value: '$date • $time',
                   ),
                   InfoTile(
                     icon: Icons.location_on_rounded,
-                    variant: InfoTileVariant.dark,
                     label: tr(context, fr: 'Lieu', ar: 'المكان'),
-                    value: request.address,
+                    value: ownDirection(request.address),
                   ),
                   if (request.message.isNotEmpty)
                     InfoTile(
                       icon: Icons.message_rounded,
-                      variant: InfoTileVariant.dark,
                       label: tr(context, fr: 'Message', ar: 'الرسالة'),
                       value: request.message,
                     ),
+                  if (request.photoPaths.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    OrderPhotosStrip(
+                      requestId: request.id,
+                      paths: request.photoPaths,
+                    ),
+                  ],
                   const SizedBox(height: 24),
                   if (RequestStore.isChatAllowed(request.id))
                     PrimaryActionButton(
@@ -110,6 +121,7 @@ class RequestDetailScreen extends StatelessWidget {
                         );
                       },
                     ),
+                  ChatClosedNotice(requestId: request.id),
                   if (request.status == RequestStatus.completed &&
                       request.rating == null) ...[
                     const SizedBox(height: 12),
@@ -126,6 +138,10 @@ class RequestDetailScreen extends StatelessWidget {
                       },
                       backgroundColor: AppColors.secondary,
                     ),
+                  ],
+                  if (CancelRequestButton.isAvailable(request.status)) ...[
+                    const SizedBox(height: 12),
+                    CancelRequestButton(request: request),
                   ],
                   const SizedBox(height: 40),
                 ],

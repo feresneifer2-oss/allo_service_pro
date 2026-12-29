@@ -1,3 +1,4 @@
+import 'package:allo_service_pro/core/services/push_notifier.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -104,6 +105,7 @@ class MessagesRepository {
     if (!isConfigured) return false;
     try {
       await Supabase.instance.client.from(_table).insert(toRow(message));
+      PushNotifier.message(message.id);
       return true;
     } catch (e, st) {
       AppErrorHandler.report(e, st,

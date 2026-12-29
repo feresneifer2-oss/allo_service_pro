@@ -1,3 +1,4 @@
+import 'package:allo_service_pro/features/account/delete_account_tile.dart';
 import 'package:flutter/material.dart';
 
 import 'package:allo_service_pro/core/theme/app_colors.dart';
@@ -11,10 +12,12 @@ import 'package:allo_service_pro/features/legal/presentation/legal_screens.dart'
 import 'package:allo_service_pro/shared/widgets/logout_tile.dart';
 import 'package:allo_service_pro/shared/widgets/support_info.dart';
 import 'package:allo_service_pro/shared/widgets/empty_state_widget.dart';
+import 'package:allo_service_pro/features/pro_registration/presentation/pro_registration_screen.dart';
+import 'package:allo_service_pro/features/profile/presentation/edit_profile_sheet.dart';
 import 'package:allo_service_pro/features/requests/application/request_store.dart';
 import 'package:allo_service_pro/features/requests/models/service_request.dart';
 import 'package:allo_service_pro/features/support/presentation/support_screen.dart';
-import 'package:allo_service_pro/shared/app_locale.dart' show appLocale, tr;
+import 'package:allo_service_pro/shared/app_locale.dart' show setLocale, tr;
 import 'package:allo_service_pro/shared/widgets/info_tile.dart';
 import 'package:allo_service_pro/shared/widgets/initials_avatar.dart';
 
@@ -117,8 +120,11 @@ class CustomerProfileScreen extends StatelessWidget {
     return ValueListenableBuilder(
       valueListenable: UserStore.user,
       builder: (context, user, _) {
-        final name = user?.name ?? UserStore.displayName;
-        final phone = user?.phone ?? '+216 XX XXX XXX';
+        final missing = tr(context, fr: 'Non renseigné', ar: 'غير محدد');
+        final rawName = user?.name.trim() ?? '';
+        final name = rawName.isEmpty ? missing : rawName;
+        final rawPhone = user?.phone.trim() ?? '';
+        final phone = rawPhone.isEmpty ? missing : rawPhone;
         final email =
             user?.email ?? tr(context, fr: 'Non renseigné', ar: 'غير محدد');
         final accountId =
@@ -135,7 +141,7 @@ class CustomerProfileScreen extends StatelessWidget {
               children: [
                 Center(
                   child: InitialsAvatar(
-                    name: name,
+                    name: rawName,
                     radius: 48,
                     backgroundColor: AppColors.primarySurface,
                     textStyle: const TextStyle(
@@ -150,7 +156,14 @@ class CustomerProfileScreen extends StatelessWidget {
                       style: const TextStyle(
                           fontSize: 24, fontWeight: FontWeight.w800)),
                 ),
-                const SizedBox(height: 32),
+                Center(
+                  child: TextButton.icon(
+                    onPressed: () => showEditProfileSheet(context),
+                    icon: const Icon(Icons.edit_rounded, size: 18),
+                    label: Text(tr(context, fr: 'Modifier', ar: 'تعديل')),
+                  ),
+                ),
+                const SizedBox(height: 16),
                 InfoTile(
                   icon: Icons.person_rounded,
                   label: tr(context, fr: 'Nom', ar: 'الاسم'),
@@ -188,14 +201,14 @@ class CustomerProfileScreen extends StatelessWidget {
                           ListTile(
                             title: const Text('Français'),
                             onTap: () {
-                              appLocale.value = const Locale('fr');
+                              setLocale(const Locale('fr'));
                               Navigator.pop(context);
                             },
                           ),
                           ListTile(
                             title: const Text('العربية'),
                             onTap: () {
-                              appLocale.value = const Locale('ar');
+                              setLocale(const Locale('ar'));
                               Navigator.pop(context);
                             },
                           ),
@@ -248,6 +261,22 @@ class CustomerProfileScreen extends StatelessWidget {
                   },
                 ),
                 ListTile(
+                  leading: const Icon(Icons.work_outline_rounded,
+                      color: AppColors.primary),
+                  title: Text(tr(context,
+                      fr: 'Proposer mes services', ar: 'عرض خدماتي')),
+                  subtitle: Text(tr(context,
+                      fr: 'Créer un profil professionnel',
+                      ar: 'إنشاء ملف مهني')),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const ProRegistrationScreen(),
+                    ),
+                  ),
+                ),
+                ListTile(
                   leading: const Icon(Icons.support_agent_rounded,
                       color: AppColors.secondary),
                   title: Text(tr(context,
@@ -278,6 +307,7 @@ class CustomerProfileScreen extends StatelessWidget {
                 ),
                 // Session: full local wipe + back to the welcome flow.
                 const LogoutTile(),
+                const DeleteAccountTile(),
               ],
             ),
           ),

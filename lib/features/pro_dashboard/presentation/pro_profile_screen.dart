@@ -1,3 +1,4 @@
+import 'package:allo_service_pro/features/account/delete_account_tile.dart';
 import 'package:flutter/material.dart';
 
 import 'package:allo_service_pro/core/theme/app_colors.dart';
@@ -11,7 +12,8 @@ import 'package:allo_service_pro/features/admin/domain/pending_pro_model.dart';
 import 'package:allo_service_pro/features/admin/domain/pro_badges.dart';
 import 'package:allo_service_pro/features/pro_dashboard/application/pro_profile_store.dart';
 import 'package:allo_service_pro/features/pro_dashboard/application/subscription_store.dart';
-import 'package:allo_service_pro/features/pro_registration/presentation/pro_registration_screen.dart';
+import 'package:allo_service_pro/features/pro_dashboard/presentation/edit_pro_profile_screen.dart';
+import 'package:allo_service_pro/features/support/presentation/support_screen.dart';
 import 'package:allo_service_pro/shared/app_locale.dart';
 
 class ProProfileScreen extends StatelessWidget {
@@ -73,10 +75,13 @@ class ProProfileScreen extends StatelessWidget {
               valueListenable: UserStore.user,
               builder: (_, user, __) =>
                   user?.verificationStatus == ProVerification.approved
-                      ? const _PillBadge(
-                          label: 'بطاقة هويّة مفعلة / CIN Vérifié',
-                          color: Color(0xFF057A55),
-                          icon: Icons.verified_user_rounded,
+                      ? Center(
+                          child: _PillBadge(
+                            label: tr(context,
+                                fr: 'CIN Vérifié', ar: 'بطاقة هويّة مفعلة'),
+                            color: const Color(0xFF057A55),
+                            icon: Icons.verified_user_rounded,
+                          ),
                         )
                       : const SizedBox.shrink(),
             ),
@@ -120,30 +125,10 @@ class ProProfileScreen extends StatelessWidget {
               title: Text(
                   tr(context, fr: 'Modifier mon profil', ar: 'تعديل ملفي')),
               trailing: const Icon(Icons.chevron_right_rounded),
-              // ENTRY GUARD (CodeRabbit): opening the registration flow while
-              // the session is in a state where the dossier is already
-              // submitted / approved must not blindly re-open the wizard and
-              // clobber the persisted registry. The route listener reads the
-              // CURRENT verification status dynamically so the badge/tile never
-              // serves a stale prompt.
-              onTap: () {
-                final status = UserStore.user.value?.verificationStatus;
-                if (status == ProVerification.approved) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(tr(context,
-                          fr: 'Votre profil est déjà vérifié.',
-                          ar: 'ملفك موثّق بالفعل.')),
-                    ),
-                  );
-                  return;
-                }
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => const ProRegistrationScreen()),
-                );
-              },
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const EditProProfileScreen()),
+              ),
             ),
             ListTile(
               leading:
@@ -269,6 +254,22 @@ class ProProfileScreen extends StatelessWidget {
                       ),
                     ),
             ),
+            ListTile(
+              leading: const Icon(Icons.support_agent_rounded,
+                  color: AppColors.secondary),
+              title: Text(tr(context,
+                  fr: 'Support & Réclamations', ar: 'الدعم والشكاوى')),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => SupportScreen(
+                    isPro: true,
+                    senderName: UserStore.user.value?.name ?? '',
+                  ),
+                ),
+              ),
+            ),
             // Legal & about entries (About / Terms / Privacy).
             const LegalMenuTiles(),
             const Divider(),
@@ -279,6 +280,7 @@ class ProProfileScreen extends StatelessWidget {
             ),
             // Session: full local wipe + back to the welcome flow.
             const LogoutTile(),
+            const DeleteAccountTile(),
           ],
         ),
       ),

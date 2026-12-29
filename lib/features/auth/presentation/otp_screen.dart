@@ -29,7 +29,12 @@ class OtpScreen extends StatefulWidget {
     required this.email,
     this.createUserOnSend = true,
     this.pendingPassword,
+    this.codeAlreadySent = false,
   });
+
+  /// True when the caller has just sent the code: sending a second one here
+  /// would be refused by the provider's rate limiter.
+  final bool codeAlreadySent;
 
   /// Destination e-mail address the OTP was sent to.
   final String email;
@@ -150,6 +155,10 @@ class _OtpScreenState extends State<OtpScreen> {
   /// they did not cause. The cooldown now starts ONLY when a code was
   /// actually issued or adopted.
   Future<void> _initialIssue() async {
+    if (widget.codeAlreadySent && SupabaseAuthService.isConfigured) {
+      _startCooldown(notify: false);
+      return;
+    }
     final outcome = await _issueCode(notify: false);
     // LIVE STATE REFRESH (CodeRabbit): the very first issuance completes
     // asynchronously (Supabase / demo channel), so the non-notifying path above
@@ -274,6 +283,10 @@ class _OtpScreenState extends State<OtpScreen> {
     }
   }
 
+  /// The provider accepts one e-mail per minute and per address.
+  int get _cooldownSeconds =>
+      SupabaseAuthService.isConfigured ? 60 : _resendCooldownSeconds;
+
   /// Starts (or restarts) the resend cooldown. A single `Timer.periodic`
   /// decrements the counter every second; when it reaches 0 the button is
   /// re-enabled and the timer cancels itself.
@@ -286,9 +299,9 @@ class _OtpScreenState extends State<OtpScreen> {
     if (!mounted) return;
     _cooldownTimer?.cancel();
     if (notify) {
-      setState(() => _cooldownLeft = _resendCooldownSeconds);
+      setState(() => _cooldownLeft = _cooldownSeconds);
     } else {
-      _cooldownLeft = _resendCooldownSeconds;
+      _cooldownLeft = _cooldownSeconds;
     }
 
     _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
@@ -435,7 +448,7 @@ class _OtpScreenState extends State<OtpScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(tr(context,
-                fr: 'Session error. Please restart registration.',
+                fr: "Erreur de session. Recommencez l'inscription.",
                 ar: 'حدث خطأ في الجلسة. الرجاء إعادة التسجيل من فضلك.')),
           ),
         );
@@ -457,7 +470,7 @@ class _OtpScreenState extends State<OtpScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(tr(context,
-                fr: 'Session error. Please restart registration.',
+                fr: "Erreur de session. Recommencez l'inscription.",
                 ar: 'حدث خطأ في الجلسة. الرجاء إعادة التسجيل من فضلك.')),
           ),
         );
@@ -479,8 +492,14 @@ class _OtpScreenState extends State<OtpScreen> {
     // never block the navigation below (the user still proceeds; a later
     // login simply falls back to OTP).
     if (widget.pendingPassword != null && widget.pendingPassword!.isNotEmpty) {
-      await SupabaseAuthService.setPassword(widget.pendingPassword!);
+      final saved =
+          await SupabaseAuthService.setPassword(widget.pendingPassword!);
       if (!mounted) return;
+      if (!saved && SupabaseAuthService.isConfigured) {
+        _showError(tr(context,
+            fr: "Vous êtes connecté, mais le mot de passe n'a pas pu être enregistré. Utilisez « Mot de passe oublié » pour le redéfinir.",
+            ar: 'تم تسجيل دخولك، لكن تعذّر حفظ كلمة المرور. استعمل «نسيت كلمة المرور» لإعادة تعيينها.'));
+      }
     }
     // PHASE 3T (parity with LoginScreen): mirror the persisted registry
     // (subscription · tokens · approval) into the live session stores BEFORE
@@ -527,7 +546,6 @@ class _OtpScreenState extends State<OtpScreen> {
       resizeToAvoidBottomInset: true,
       backgroundColor: Colors.white,
       appBar: AppBar(
-        backgroundColor: Colors.transparent,
         elevation: 0,
       ),
       body: SafeArea(
@@ -554,7 +572,7 @@ class _OtpScreenState extends State<OtpScreen> {
                   ),
                   child: Text(
                     tr(context,
-                        fr: 'Session error. Please restart registration.',
+                        fr: "Erreur de session. Recommencez l'inscription.",
                         ar: 'حدث خطأ في الجلسة. الرجاء إعادة التسجيل من فضلك.'),
                     style: const TextStyle(color: AppColors.error),
                   ),

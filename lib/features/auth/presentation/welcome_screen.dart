@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:allo_service_pro/core/theme/app_colors.dart';
+import 'package:allo_service_pro/shared/app_locale.dart';
 import 'package:allo_service_pro/shared/widgets/allo_service_logo.dart';
 
 import 'register_screen.dart';
@@ -23,12 +24,24 @@ class WelcomeScreen extends StatelessWidget {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
+                    // Language first: everything after this page follows it.
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: TextButton.icon(
+                        onPressed: () => setLocale(Locale(
+                            appLocale.value.languageCode == 'ar'
+                                ? 'fr'
+                                : 'ar')),
+                        icon: const Icon(Icons.language_rounded, size: 20),
+                        label: Text(tr(context, fr: 'العربية', ar: 'Français')),
+                      ),
+                    ),
                     const Spacer(flex: 2),
                     const AlloServiceLogo(showTagline: true),
                     const SizedBox(height: 48),
-                    const Text(
-                      'Bienvenue',
-                      style: TextStyle(
+                    Text(
+                      tr(context, fr: 'Bienvenue', ar: 'مرحبًا'),
+                      style: const TextStyle(
                         fontSize: 34,
                         fontWeight: FontWeight.bold,
                         color: AppColors.textPrimary,
@@ -36,10 +49,12 @@ class WelcomeScreen extends StatelessWidget {
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 12),
-                    const Text(
-                      'Trouvez et réservez des professionnels\nprès de chez vous en Tunisie.',
+                    Text(
+                      tr(context,
+                          fr: 'Trouvez un professionnel près de chez vous, partout en Tunisie.',
+                          ar: 'اعثر على محترف قريب منك في كل أنحاء تونس.'),
                       textAlign: TextAlign.center,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 17,
                         color: AppColors.textSecondary,
                         height: 1.5,
@@ -58,8 +73,9 @@ class WelcomeScreen extends StatelessWidget {
                             ),
                           );
                         },
-                        child: const FittedBox(
-                          child: Text('Inscription'),
+                        child: FittedBox(
+                          child: Text(
+                              tr(context, fr: 'Inscription', ar: 'إنشاء حساب')),
                         ),
                       ),
                     ),
@@ -73,8 +89,9 @@ class WelcomeScreen extends StatelessWidget {
                           MaterialPageRoute(
                               builder: (_) => const LoginScreen()),
                         ),
-                        child: const FittedBox(
-                          child: Text('Se connecter'),
+                        child: FittedBox(
+                          child: Text(tr(context,
+                              fr: 'Se connecter', ar: 'تسجيل الدخول')),
                         ),
                       ),
                     ),

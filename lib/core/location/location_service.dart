@@ -44,6 +44,17 @@ class LocationService {
   Future<void> init() async {
     if (_ranInit) return;
     _ranInit = true;
+    // Start-up never raises the system prompt: on the welcome page nobody
+    // knows yet why an address would be needed. The request form asks.
+    try {
+      final permission = await Geolocator.checkPermission();
+      if (permission != LocationPermission.always &&
+          permission != LocationPermission.whileInUse) {
+        return;
+      }
+    } catch (_) {
+      return;
+    }
     await ensureDetected();
   }
 
@@ -121,6 +132,11 @@ class LocationService {
     }
   }
 
+  /// Google's "QRV2+HF8" codes, given where a street has no name: useless to
+  /// someone looking for a door.
+  static final RegExp _plusCode =
+      RegExp(r'^[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3},?\s*');
+
   /// Shared tail of both flows: reverse-geocode [position], apply the
   /// Tunisian governorate and build a readable street address.
   Future<String?> _resolveAddress(Position position) async {
@@ -160,7 +176,11 @@ class LocationService {
       place.subLocality ?? '',
       place.locality ?? '',
       governorate?.$2 ?? '',
-    ].map((e) => e.trim()).where((e) => e.isNotEmpty).toSet().toList();
+    ]
+        .map((e) => e.replaceFirst(_plusCode, '').trim())
+        .where((e) => e.isNotEmpty)
+        .toSet()
+        .toList();
     return parts.isEmpty ? null : parts.join(', ');
   }
 

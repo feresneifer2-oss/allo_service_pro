@@ -13,11 +13,12 @@ import 'package:allo_service_pro/features/admin/domain/pending_pro_model.dart';
 import 'package:allo_service_pro/features/auth/application/user_store.dart';
 import 'package:allo_service_pro/features/auth/application/supabase_auth_service.dart';
 import 'package:allo_service_pro/features/auth/data/profile_repository.dart';
-import 'package:allo_service_pro/features/pro_dashboard/presentation/verification_gate_screen.dart';
+import 'package:allo_service_pro/core/navigation/pro_shell.dart';
 
 import 'package:allo_service_pro/core/data/services_catalog.dart';
 import 'package:allo_service_pro/features/pro_dashboard/application/pro_profile_store.dart';
 import 'package:allo_service_pro/shared/app_locale.dart';
+import 'package:allo_service_pro/shared/validators.dart';
 import 'package:allo_service_pro/shared/widgets/app_image.dart';
 
 class ProRegistrationScreen extends StatefulWidget {
@@ -51,6 +52,7 @@ class _ProRegistrationScreenState extends State<ProRegistrationScreen> {
   // registry (or the future Supabase `pending_pros` table) anymore.
 
   final _nameController = TextEditingController();
+  final _phoneController = TextEditingController();
   final _experienceController = TextEditingController();
   final _descriptionController = TextEditingController();
   String _governorate = 'تونس';
@@ -74,6 +76,9 @@ class _ProRegistrationScreenState extends State<ProRegistrationScreen> {
     _governorate = isArabic ? 'تونس' : 'Tunis';
     _city = isArabic ? 'تونس المدينة' : 'Tunis Ville';
     _selectedCategory = AppServicesCatalog.categories.first;
+    final user = UserStore.user.value;
+    _nameController.text = user?.name.trim() ?? '';
+    _phoneController.text = user?.phone.trim() ?? '';
   }
 
   /// Snapshots the session e-mail and normalizes it (trim + lowercase) so the
@@ -123,6 +128,7 @@ class _ProRegistrationScreenState extends State<ProRegistrationScreen> {
   void dispose() {
     _pageController.dispose();
     _nameController.dispose();
+    _phoneController.dispose();
     _experienceController.dispose();
     _descriptionController.dispose();
     super.dispose();
@@ -138,7 +144,70 @@ class _ProRegistrationScreenState extends State<ProRegistrationScreen> {
     return loc?.governorateFr ?? input; // fallback: leave as-is
   }
 
+  /// French name of the chosen city, whatever the language of the form.
+  String? _toLatinCity(String? city) {
+    if (city == null) return null;
+    final gov = _toLatinGovernorate(_governorate);
+    final loc = TunisianLocations.getLocationByFr(gov);
+    if (loc == null) return city;
+    final i = TunisianLocations.getCitiesAr(loc.governorateAr).indexOf(city);
+    final fr = TunisianLocations.getCitiesFr(loc.governorateFr);
+    return i >= 0 && i < fr.length ? fr[i] : city;
+  }
+
+  /// What is missing on the current step, or `null` when it is complete.
+  String? _stepError() {
+    switch (_step) {
+      case 0:
+        if (_nameController.text.trim().length < 2) {
+          return tr(context,
+              fr: 'Veuillez indiquer votre nom complet.',
+              ar: 'المرجو إدخال اسمك الكامل.');
+        }
+        if (!AppValidators.isValidTunisianPhone(_phoneController.text)) {
+          return tr(context,
+              fr: 'Entrez un numéro tunisien à 8 chiffres.',
+              ar: 'أدخل رقمًا تونسيًا من 8 أرقام.');
+        }
+      case 1:
+        if (_selectedSpecialties.isEmpty) {
+          return tr(context,
+              fr: 'Choisissez au moins un service.',
+              ar: 'اختر خدمة واحدة على الأقل.');
+        }
+      case 2:
+        final years = int.tryParse(_experienceController.text.trim());
+        if (years == null || years < 0 || years > 60) {
+          return tr(context,
+              fr: "Indiquez vos années d'expérience (0 à 60).",
+              ar: 'أدخل سنوات خبرتك (من 0 إلى 60).');
+        }
+        if (_city == null) {
+          return tr(context,
+              fr: 'Sélectionnez votre ville.', ar: 'اختر مدينتك.');
+        }
+    }
+    return null;
+  }
+
+  void _previousStep() {
+    _pageController.previousPage(
+        duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
+    setState(() => _step--);
+  }
+
   Future<void> _next() async {
+    final error = _stepError();
+    if (error != null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: Text(error),
+          backgroundColor: AppColors.error,
+        ));
+      return;
+    }
+    FocusScope.of(context).unfocus();
     if (_step < 4) {
       _pageController.nextPage(
         duration: const Duration(milliseconds: 300),
@@ -223,7 +292,8 @@ class _ProRegistrationScreenState extends State<ProRegistrationScreen> {
         // Supabase `professionals` row (profile completion) — this draft must
         // never invent it.
         final session = UserStore.user.value;
-        final contactPhone = (session?.phone ?? '').trim();
+        final contactPhone =
+            AppValidators.normalizePhone(_phoneController.text);
         // Every wizard input is mapped into the submission payload — name,
         // category (profession), pricing, experience, governorate/city,
         // description text, document TYPE + photo, selfie, and the full
@@ -239,6 +309,22 @@ class _ProRegistrationScreenState extends State<ProRegistrationScreen> {
         // durable path when one exists (never a raced null / stale path).
         if (_activeUploads.isNotEmpty) {
           await Future.wait(List<Future<void>>.of(_activeUploads));
+        }
+        // Whatever failed on the way is sent again now. Without the identity
+        // documents the administrator cannot review anything, so the
+        // submission stops here instead of creating an unreviewable dossier.
+        if (SupabaseAuthService.isConfigured) {
+          if (!await _uploadMissingFiles(proof)) {
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(tr(context,
+                  fr: 'Envoi des documents impossible. Vérifiez votre connexion et réessayez.',
+                  ar: 'تعذّر إرسال الوثائق. تحقق من الاتصال وحاول مجددًا.')),
+              backgroundColor: AppColors.error,
+            ));
+            return;
+          }
+          if (!mounted) return;
         }
         // Snapshot the remote handles ALIGNED with the local gallery so the
         // registry payload carries a durable, admin-readable path per photo.
@@ -322,6 +408,8 @@ class _ProRegistrationScreenState extends State<ProRegistrationScreen> {
               .where((p) => p.trim().isNotEmpty)
               .toList();
           final ok = await ProfileRepository.upsertOwnProfessionalPending(
+            experienceYears: experienceYears,
+            city: _toLatinCity(_city),
             specialty: specialtyText,
             categoryId: _selectedCategory?.id,
             serviceIds:
@@ -329,9 +417,7 @@ class _ProRegistrationScreenState extends State<ProRegistrationScreen> {
             bio: newPro.description ?? '',
             proofPath: _docRemotePath ?? proof,
             selfiePath: _selfieRemotePath ?? _selfiePhotoPath,
-            workImages: remoteGallery.isNotEmpty
-                ? remoteGallery
-                : List.from(_galleryPhotos),
+            workImages: remoteGallery,
             zones: [_toLatinGovernorate(_governorate)],
             pricingType: _pricingType,
             priceFrom: _pricingType == 'quote' ? null : _priceFrom,
@@ -412,6 +498,9 @@ class _ProRegistrationScreenState extends State<ProRegistrationScreen> {
         // The e-mail is re-bound explicitly from the immutable snapshot so a
         // session rebuild cannot drop the Email-OTP identity.
         await UserStore.set(
+          // Without it the session would get a made-up id, and every message
+          // sent before the next sign-in would be refused by the server.
+          id: SupabaseAuthService.currentUserId ?? session?.id,
           name: registered.name,
           phone: registered.phone,
           email: committedEmail.isEmpty ? null : committedEmail,
@@ -455,9 +544,12 @@ class _ProRegistrationScreenState extends State<ProRegistrationScreen> {
           ),
         );
         if (!mounted) return;
-        Navigator.pushReplacement(
+        Navigator.pushAndRemoveUntil(
           context,
-          MaterialPageRoute(builder: (_) => const VerificationGateScreen()),
+          // The shell shows the waiting page AND leaves it on approval; the
+          // page alone would keep waiting until the next app start.
+          MaterialPageRoute(builder: (_) => const ProShell()),
+          (route) => false,
         );
       } finally {
         // RE-ARM (CodeRabbit): NO exit path — a validation early-return, a
@@ -610,6 +702,31 @@ class _ProRegistrationScreenState extends State<ProRegistrationScreen> {
     unawaited(future.whenComplete(() => _activeUploads.remove(future)));
   }
 
+  /// Uploads what the background mirror could not send. `false` when the
+  /// proof or the selfie is still not on the server; a missing work photo is
+  /// only left out of the gallery.
+  Future<bool> _uploadMissingFiles(String? proof) async {
+    final uid = SupabaseAuthService.currentUserId;
+    if (uid == null) return false;
+    Future<String?> send(String path, String kind) =>
+        SupabaseStorageService.uploadDocument(uid, File(path), kind: kind);
+
+    final selfie = _selfiePhotoPath;
+    if (proof != null) _docRemotePath ??= await send(proof, 'proof');
+    if (selfie != null) _selfieRemotePath ??= await send(selfie, 'selfie');
+    if ((proof != null && _docRemotePath == null) ||
+        (selfie != null && _selfieRemotePath == null)) {
+      return false;
+    }
+    for (var i = 0; i < _galleryPhotos.length; i++) {
+      while (_galleryRemotePaths.length <= i) {
+        _galleryRemotePaths.add(null);
+      }
+      _galleryRemotePaths[i] ??= await send(_galleryPhotos[i], 'work');
+    }
+    return true;
+  }
+
   /// Remote Supabase Storage paths resolved from the uploads above, kept
   /// alongside the local paths so the registry payload carries durable,
   /// admin-readable handles (not just device-local artifacts).
@@ -664,914 +781,964 @@ class _ProRegistrationScreenState extends State<ProRegistrationScreen> {
       tr(context, fr: 'Documents', ar: 'الوثائق'),
     ];
 
-    return Scaffold(
-      resizeToAvoidBottomInset: true,
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: Text(
-          tr(context, fr: 'Compte professionnel', ar: 'حساب مهني'),
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-        elevation: 0,
-        backgroundColor: Colors.white,
-        foregroundColor: AppColors.textPrimary,
-      ),
-      body: Column(
-        children: [
-          // Custom beautiful progress bar
-          Container(
-            color: Colors.white,
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
-            child: Column(
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return PopScope(
+        // Android's back button goes to the previous step, never losing the form.
+        canPop: _step == 0 && !_submitting,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && !_submitting && _step > 0) _previousStep();
+        },
+        child: Scaffold(
+          resizeToAvoidBottomInset: true,
+          backgroundColor: AppColors.background,
+          appBar: AppBar(
+            title: Text(
+              tr(context, fr: 'Compte professionnel', ar: 'حساب مهني'),
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            elevation: 0,
+            backgroundColor: Colors.white,
+            foregroundColor: AppColors.textPrimary,
+          ),
+          body: Column(
+            children: [
+              // Custom beautiful progress bar
+              Container(
+                color: Colors.white,
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+                child: Column(
                   children: [
-                    Text(
-                      tr(context,
-                          fr: 'Étape ${_step + 1} sur 5',
-                          ar: 'الخطوة ${_step + 1} من 5'),
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primary),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          tr(context,
+                              fr: 'Étape ${_step + 1} sur 5',
+                              ar: 'الخطوة ${_step + 1} من 5'),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.primary),
+                        ),
+                        Text(
+                          steps[_step],
+                          style: const TextStyle(
+                              color: AppColors.textSecondary,
+                              fontWeight: FontWeight.w600),
+                        ),
+                      ],
                     ),
-                    Text(
-                      steps[_step],
-                      style: const TextStyle(
-                          color: AppColors.textSecondary,
-                          fontWeight: FontWeight.w600),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: List.generate(steps.length, (i) {
+                        final active = i <= _step;
+                        return Expanded(
+                          child: Container(
+                            margin: EdgeInsets.only(
+                                right: i < steps.length - 1 ? 6 : 0),
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: active
+                                  ? AppColors.primary
+                                  : Colors.grey.shade200,
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
+                        );
+                      }),
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                Row(
-                  children: List.generate(steps.length, (i) {
-                    final active = i <= _step;
-                    return Expanded(
-                      child: Container(
-                        margin: EdgeInsets.only(
-                            right: i < steps.length - 1 ? 6 : 0),
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color:
-                              active ? AppColors.primary : Colors.grey.shade200,
-                          borderRadius: BorderRadius.circular(3),
-                        ),
+              ),
+              Expanded(
+                child: PageView(
+                  controller: _pageController,
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: [
+                    // Step 1: Info Personnelles
+                    _Step(
+                      title: tr(context,
+                          fr: 'Informations personnelles', ar: 'معلومات شخصية'),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            tr(context, fr: 'Nom complet', ar: 'الاسم الكامل'),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.textPrimary),
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: _nameController,
+                            decoration: InputDecoration(
+                              hintText: tr(context,
+                                  fr: 'Ex: Ahmed Ben Ali',
+                                  ar: 'مثال: أحمد بن علي'),
+                              prefixIcon: const Icon(
+                                  Icons.person_outline_rounded,
+                                  color: AppColors.primary),
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          Text(
+                            tr(context, fr: 'Téléphone', ar: 'الهاتف'),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.textPrimary),
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: _phoneController,
+                            keyboardType: TextInputType.phone,
+                            decoration: InputDecoration(
+                              hintText: tr(context,
+                                  fr: 'Ex : 20 123 456', ar: 'مثال: 20123456'),
+                              helperText: tr(context,
+                                  fr: 'Visible uniquement par Allo Service, pas par les clients.',
+                                  ar: 'يظهر لفريق ألو سيرفيس فقط، وليس للعملاء.'),
+                              helperMaxLines: 2,
+                              prefixIcon: const Icon(Icons.phone_outlined,
+                                  color: AppColors.primary),
+                            ),
+                          ),
+                        ],
                       ),
-                    );
-                  }),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: PageView(
-              controller: _pageController,
-              physics: const NeverScrollableScrollPhysics(),
-              children: [
-                // Step 1: Info Personnelles
-                _Step(
-                  title: tr(context,
-                      fr: 'Informations personnelles', ar: 'معلومات شخصية'),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        tr(context, fr: 'Nom complet', ar: 'الاسم الكامل'),
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary),
-                      ),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: _nameController,
-                        decoration: InputDecoration(
-                          hintText: tr(context,
-                              fr: 'Ex: Ahmed Ben Ali', ar: 'مثال: أحمد بن علي'),
-                          prefixIcon: const Icon(Icons.person_outline_rounded,
-                              color: AppColors.primary),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                    ),
 
-                // Step 2: Profession & Spécialités
-                _Step(
-                  title: tr(context,
-                      fr: 'Profession & Spécialités', ar: 'المهنة والاختصاصات'),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        tr(context,
-                            fr: 'Quelle est votre catégorie de métier ?',
-                            ar: 'ما هو مجال عملك الرئيسي؟'),
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary),
+                    // Step 2: Profession & Spécialités
+                    _Step(
+                      title: tr(context,
+                          fr: 'Profession & Spécialités',
+                          ar: 'المهنة والاختصاصات'),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            tr(context,
+                                fr: 'Quelle est votre catégorie de métier ?',
+                                ar: 'ما هو مجال عملك الرئيسي؟'),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.textPrimary),
+                          ),
+                          const SizedBox(height: 8),
+                          DropdownButtonFormField<ServiceCategoryData>(
+                            initialValue: _selectedCategory,
+                            decoration: const InputDecoration(
+                              prefixIcon: Icon(Icons.category_outlined,
+                                  color: AppColors.primary),
+                            ),
+                            items: AppServicesCatalog.categories.map((c) {
+                              return DropdownMenuItem(
+                                value: c,
+                                child: Text(
+                                    tr(context, fr: c.nameFr, ar: c.nameAr)),
+                              );
+                            }).toList(),
+                            onChanged: (cat) {
+                              setState(() {
+                                _selectedCategory = cat;
+                                _selectedSpecialties.clear();
+                              });
+                            },
+                          ),
+                          const SizedBox(height: 24),
+                          if (_selectedCategory != null) ...[
+                            Text(
+                              tr(context,
+                                  fr: 'Sélectionnez vos spécialités / services :',
+                                  ar: 'اختر اختصاصاتك / الخدمات التي تقدمها:'),
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.textPrimary),
+                            ),
+                            const SizedBox(height: 12),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: AppServicesCatalog.byCategory(
+                                      _selectedCategory!.id)
+                                  .map((type) {
+                                final isSelected =
+                                    _selectedSpecialties.contains(type);
+                                return FilterChip(
+                                  label: Text(tr(context,
+                                      fr: type.nameFr, ar: type.nameAr)),
+                                  selected: isSelected,
+                                  selectedColor: AppColors.primarySurface,
+                                  checkmarkColor: AppColors.primary,
+                                  labelStyle: TextStyle(
+                                    color: isSelected
+                                        ? AppColors.primary
+                                        : AppColors.textPrimary,
+                                    fontWeight: isSelected
+                                        ? FontWeight.bold
+                                        : FontWeight.normal,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                    side: BorderSide(
+                                      color: isSelected
+                                          ? AppColors.primary
+                                          : Colors.grey.shade300,
+                                    ),
+                                  ),
+                                  onSelected: (val) {
+                                    setState(() {
+                                      if (val) {
+                                        _selectedSpecialties.add(type);
+                                      } else {
+                                        _selectedSpecialties.remove(type);
+                                      }
+                                    });
+                                  },
+                                );
+                              }).toList(),
+                            ),
+                          ],
+                        ],
                       ),
-                      const SizedBox(height: 8),
-                      DropdownButtonFormField<ServiceCategoryData>(
-                        initialValue: _selectedCategory,
-                        decoration: const InputDecoration(
-                          prefixIcon: Icon(Icons.category_outlined,
-                              color: AppColors.primary),
-                        ),
-                        items: AppServicesCatalog.categories.map((c) {
-                          return DropdownMenuItem(
-                            value: c,
-                            child:
-                                Text(tr(context, fr: c.nameFr, ar: c.nameAr)),
-                          );
-                        }).toList(),
-                        onChanged: (cat) {
-                          setState(() {
-                            _selectedCategory = cat;
-                            _selectedSpecialties.clear();
-                          });
-                        },
-                      ),
-                      const SizedBox(height: 24),
-                      if (_selectedCategory != null) ...[
-                        Text(
-                          tr(context,
-                              fr: 'Sélectionnez vos spécialités / services :',
-                              ar: 'اختر اختصاصاتك / الخدمات التي تقدمها:'),
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.textPrimary),
-                        ),
-                        const SizedBox(height: 12),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: AppServicesCatalog.byCategory(
-                                  _selectedCategory!.id)
-                              .map((type) {
-                            final isSelected =
-                                _selectedSpecialties.contains(type);
-                            return FilterChip(
-                              label: Text(tr(context,
-                                  fr: type.nameFr, ar: type.nameAr)),
-                              selected: isSelected,
-                              selectedColor: AppColors.primarySurface,
-                              checkmarkColor: AppColors.primary,
-                              labelStyle: TextStyle(
-                                color: isSelected
-                                    ? AppColors.primary
-                                    : AppColors.textPrimary,
-                                fontWeight: isSelected
-                                    ? FontWeight.bold
-                                    : FontWeight.normal,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                side: BorderSide(
-                                  color: isSelected
-                                      ? AppColors.primary
-                                      : Colors.grey.shade300,
+                    ),
+
+                    // Step 3: Tarification & Zone
+                    _Step(
+                      title: tr(context,
+                          fr: 'Tarifs, Expérience & Zone',
+                          ar: 'الأسعار، الخبرة والمنطقة'),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      tr(context,
+                                          fr: 'Expérience (ans)',
+                                          ar: 'سنوات الخبرة'),
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.bold),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    TextField(
+                                      controller: _experienceController,
+                                      keyboardType: TextInputType.number,
+                                      decoration: const InputDecoration(
+                                        prefixIcon: Icon(
+                                            Icons.star_border_rounded,
+                                            color: AppColors.primary),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                              onSelected: (val) {
-                                setState(() {
-                                  if (val) {
-                                    _selectedSpecialties.add(type);
-                                  } else {
-                                    _selectedSpecialties.remove(type);
-                                  }
-                                });
-                              },
-                            );
-                          }).toList(),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-
-                // Step 3: Tarification & Zone
-                _Step(
-                  title: tr(context,
-                      fr: 'Tarifs, Expérience & Zone',
-                      ar: 'الأسعار، الخبرة والمنطقة'),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      tr(context,
+                                          fr: 'Gouvernorat', ar: 'الولاية'),
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.bold),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    DropdownButtonFormField<String>(
+                                      initialValue: _governorate,
+                                      items: _governorates
+                                          .map((g) => DropdownMenuItem(
+                                              value: g, child: Text(g)))
+                                          .toList(),
+                                      onChanged: (v) {
+                                        setState(() {
+                                          _governorate = v ?? _governorate;
+                                          _city = null;
+                                        });
+                                      },
+                                      decoration: const InputDecoration(
+                                        contentPadding: EdgeInsets.symmetric(
+                                            horizontal: 12, vertical: 18),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            tr(context, fr: 'Ville', ar: 'المدينة'),
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 8),
+                          DropdownButtonFormField<String>(
+                            initialValue: _city,
+                            hint: Text(
+                              tr(context,
+                                  fr: 'Sélectionner une ville',
+                                  ar: 'اختر مدينة'),
+                            ),
+                            items: _getCities(_governorate)
+                                .map((c) =>
+                                    DropdownMenuItem(value: c, child: Text(c)))
+                                .toList(),
+                            onChanged: (v) => setState(() => _city = v),
+                            decoration: const InputDecoration(
+                              contentPadding: EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 18),
+                            ),
+                          ),
+                          const SizedBox(height: 24),
+                          Text(
+                            tr(context,
+                                fr: 'Mode de tarification',
+                                ar: 'طريقة احتساب الأسعار'),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.textPrimary),
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            children: [
+                              for (final (value, fr, ar) in const [
+                                ('fixed', 'Prix fixe', 'سعر ثابت'),
+                                ('hourly', "À l'heure", 'بالساعة'),
+                                ('quote', 'Sur devis', 'حسب الطلب'),
+                              ])
+                                ChoiceChip(
+                                  label: Text(tr(context, fr: fr, ar: ar)),
+                                  selected: _pricingType == value,
+                                  showCheckmark: false,
+                                  selectedColor: AppColors.primary,
+                                  labelStyle: TextStyle(
+                                    color: _pricingType == value
+                                        ? Colors.white
+                                        : AppColors.textPrimary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                  onSelected: (_) =>
+                                      setState(() => _pricingType = value),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 24),
+                          if (_pricingType != 'quote') ...[
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Text(
                                   tr(context,
-                                      fr: 'Années d\'expérience',
-                                      ar: 'سنوات الخبرة'),
+                                      fr: 'Tarif minimum indicatif',
+                                      ar: 'أقل سعر مقترح'),
                                   style: const TextStyle(
                                       fontWeight: FontWeight.bold),
                                 ),
-                                const SizedBox(height: 8),
-                                TextField(
-                                  controller: _experienceController,
-                                  keyboardType: TextInputType.number,
-                                  decoration: const InputDecoration(
-                                    prefixIcon: Icon(Icons.star_border_rounded,
-                                        color: AppColors.primary),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
                                 Text(
-                                  tr(context, fr: 'Gouvernorat', ar: 'الولاية'),
+                                  _pricingType == 'hourly'
+                                      ? '$_priceFrom DT/h'
+                                      : '$_priceFrom DT',
                                   style: const TextStyle(
-                                      fontWeight: FontWeight.bold),
-                                ),
-                                const SizedBox(height: 8),
-                                DropdownButtonFormField<String>(
-                                  initialValue: _governorate,
-                                  items: _governorates
-                                      .map((g) => DropdownMenuItem(
-                                          value: g, child: Text(g)))
-                                      .toList(),
-                                  onChanged: (v) {
-                                    setState(() {
-                                      _governorate = v ?? _governorate;
-                                      _city = null;
-                                    });
-                                  },
-                                  decoration: const InputDecoration(
-                                    contentPadding: EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 15),
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.secondary,
                                   ),
                                 ),
                               ],
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        tr(context, fr: 'Ville', ar: 'المدينة'),
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 8),
-                      DropdownButtonFormField<String>(
-                        initialValue: _city,
-                        hint: Text(
-                          tr(context,
-                              fr: 'Sélectionner une ville', ar: 'اختر مدينة'),
-                        ),
-                        items: _getCities(_governorate)
-                            .map((c) =>
-                                DropdownMenuItem(value: c, child: Text(c)))
-                            .toList(),
-                        onChanged: (v) => setState(() => _city = v),
-                        decoration: const InputDecoration(
-                          contentPadding: EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 15),
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      Text(
-                        tr(context,
-                            fr: 'Mode de tarification',
-                            ar: 'طريقة احتساب الأسعار'),
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: ChoiceChip(
-                              label: Text(
-                                  tr(context, fr: 'Tarif Horaire', ar: 'ساعة')),
-                              selected: _pricingType == 'hourly',
-                              onSelected: (val) {
-                                if (val) {
-                                  setState(() => _pricingType = 'hourly');
-                                }
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: ChoiceChip(
-                              label: Text(
-                                  tr(context, fr: 'Prix Fixe', ar: 'مقطوع')),
-                              selected: _pricingType == 'fixed',
-                              onSelected: (val) {
-                                if (val) {
-                                  setState(() => _pricingType = 'fixed');
-                                }
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: ChoiceChip(
-                              label: Text(tr(context,
-                                  fr: 'Sur Devis', ar: 'حسب الطلب')),
-                              selected: _pricingType == 'quote',
-                              onSelected: (val) {
-                                if (val) {
-                                  setState(() => _pricingType = 'quote');
-                                }
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 24),
-                      if (_pricingType != 'quote') ...[
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              tr(context,
-                                  fr: 'Tarif minimum indicatif',
-                                  ar: 'أقل سعر مقترح'),
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            Text(
-                              '$_priceFrom DT',
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.secondary,
-                              ),
+                            Slider(
+                              value: _priceFrom.toDouble(),
+                              min: 10,
+                              max: 300,
+                              divisions: 29,
+                              activeColor: AppColors.secondary,
+                              inactiveColor: Colors.grey.shade200,
+                              onChanged: (val) =>
+                                  setState(() => _priceFrom = val.toInt()),
                             ),
                           ],
-                        ),
-                        Slider(
-                          value: _priceFrom.toDouble(),
-                          min: 10,
-                          max: 300,
-                          divisions: 29,
-                          activeColor: AppColors.secondary,
-                          inactiveColor: Colors.grey.shade200,
-                          onChanged: (val) =>
-                              setState(() => _priceFrom = val.toInt()),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+                        ],
+                      ),
+                    ),
 
-                // Step 4: Description & Galerie Photos
-                _Step(
-                  title: tr(context,
-                      fr: 'Description & Galerie', ar: 'الوصف ومعرض الأعمال'),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        tr(context,
-                            fr: 'Description de vos services',
-                            ar: 'وصف خدماتك وخبراتك'),
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: _descriptionController,
-                        maxLines: 3,
-                        decoration: InputDecoration(
-                          hintText: tr(
-                            context,
-                            fr: 'Décrivez vos services, spécialités, matériel…',
-                            ar: 'صف خدماتك، أسلوب عملك، الأدوات التي تستعملها...',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      Text(
-                        tr(context,
-                            fr: 'Galerie de vos réalisations',
-                            ar: 'صور لأعمالك السابقة'),
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
+                    // Step 4: Description & Galerie Photos
+                    _Step(
+                      title: tr(context,
+                          fr: 'Description & Galerie',
+                          ar: 'الوصف ومعرض الأعمال'),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          InkWell(
-                            onTap: () => _chooseSource(_pickWorkPhoto),
-                            child: Container(
-                              width: 80,
-                              height: 80,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                    color: AppColors.primary, width: 1.5),
+                          Text(
+                            tr(context,
+                                fr: 'Description de vos services',
+                                ar: 'وصف خدماتك وخبراتك'),
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: _descriptionController,
+                            maxLines: 3,
+                            decoration: InputDecoration(
+                              hintText: tr(
+                                context,
+                                fr: 'Décrivez vos services, spécialités, matériel…',
+                                ar: 'صف خدماتك، أسلوب عملك، الأدوات التي تستعملها...',
                               ),
-                              child: const Icon(Icons.add_a_photo_outlined,
-                                  color: AppColors.primary, size: 28),
                             ),
                           ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: SizedBox(
-                              height: 80,
-                              child: _galleryPhotos.isEmpty
-                                  ? Center(
-                                      child: Text(
-                                        tr(context,
-                                            fr: 'Aucune photo ajoutée',
-                                            ar: 'لم يتم إضافة صور بعد'),
-                                        style: const TextStyle(
-                                            color: AppColors.textSecondary,
-                                            fontSize: 13),
-                                      ),
-                                    )
-                                  : ListView.builder(
-                                      scrollDirection: Axis.horizontal,
-                                      itemCount: _galleryPhotos.length,
-                                      itemBuilder: (_, index) {
-                                        return Container(
-                                          width: 80,
-                                          margin:
-                                              const EdgeInsetsDirectional.only(
-                                                  end: 8),
-                                          decoration: BoxDecoration(
-                                            color: AppColors.primarySurface,
-                                            borderRadius:
-                                                BorderRadius.circular(12),
+                          const SizedBox(height: 24),
+                          Text(
+                            tr(context,
+                                fr: 'Galerie de vos réalisations',
+                                ar: 'صور لأعمالك السابقة'),
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              InkWell(
+                                onTap: () => _chooseSource(_pickWorkPhoto),
+                                child: Container(
+                                  width: 80,
+                                  height: 80,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                        color: AppColors.primary, width: 1.5),
+                                  ),
+                                  child: const Icon(Icons.add_a_photo_outlined,
+                                      color: AppColors.primary, size: 28),
+                                ),
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: SizedBox(
+                                  height: 80,
+                                  child: _galleryPhotos.isEmpty
+                                      ? Center(
+                                          child: Text(
+                                            tr(context,
+                                                fr: 'Aucune photo ajoutée',
+                                                ar: 'لم يتم إضافة صور بعد'),
+                                            style: const TextStyle(
+                                                color: AppColors.textSecondary,
+                                                fontSize: 13),
                                           ),
-                                          child: Stack(
-                                            children: [
-                                              // The REAL picked photo
-                                              // (overflow-proof tile), with
-                                              // the old icon-only placeholder
-                                              // as its error fallback.
-                                              Positioned.fill(
-                                                child: AppImage(
-                                                  _galleryPhotos[index],
-                                                  borderRadius:
-                                                      BorderRadius.circular(12),
-                                                  fit: BoxFit.cover,
-                                                  errorIcon:
-                                                      Icons.image_outlined,
-                                                ),
+                                        )
+                                      : ListView.builder(
+                                          scrollDirection: Axis.horizontal,
+                                          itemCount: _galleryPhotos.length,
+                                          itemBuilder: (_, index) {
+                                            return Container(
+                                              width: 80,
+                                              margin:
+                                                  const EdgeInsetsDirectional
+                                                      .only(end: 8),
+                                              decoration: BoxDecoration(
+                                                color: AppColors.primarySurface,
+                                                borderRadius:
+                                                    BorderRadius.circular(12),
                                               ),
-                                              Positioned(
-                                                top: 2,
-                                                right: 2,
-                                                child: GestureDetector(
-                                                  // INDEX-ALIGNED DELETE (CodeRabbit):
-                                                  // `_galleryRemotePaths` is padded in
-                                                  // parallel with `_galleryPhotos` (see
-                                                  // `_mirrorDocumentToStorage`), so dropping
-                                                  // a tile MUST drop the entry at the very
-                                                  // same index — otherwise every later
-                                                  // upload is attributed to the WRONG photo
-                                                  // and a stale remote path ships in the
-                                                  // dossier.
-                                                  onTap: () => setState(() {
-                                                    _galleryPhotos
-                                                        .removeAt(index);
-                                                    if (index <
-                                                        _galleryRemotePaths
-                                                            .length) {
-                                                      _galleryRemotePaths
-                                                          .removeAt(index);
-                                                    }
-                                                  }),
-                                                  child: Container(
-                                                    decoration:
-                                                        const BoxDecoration(
-                                                      color: Colors.red,
-                                                      shape: BoxShape.circle,
+                                              child: Stack(
+                                                children: [
+                                                  // The REAL picked photo
+                                                  // (overflow-proof tile), with
+                                                  // the old icon-only placeholder
+                                                  // as its error fallback.
+                                                  Positioned.fill(
+                                                    child: AppImage(
+                                                      _galleryPhotos[index],
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              12),
+                                                      fit: BoxFit.cover,
+                                                      errorIcon:
+                                                          Icons.image_outlined,
                                                     ),
-                                                    child: const Icon(
-                                                        Icons.close,
-                                                        color: Colors.white,
-                                                        size: 14),
                                                   ),
+                                                  Positioned(
+                                                    top: 2,
+                                                    right: 2,
+                                                    child: GestureDetector(
+                                                      // INDEX-ALIGNED DELETE (CodeRabbit):
+                                                      // `_galleryRemotePaths` is padded in
+                                                      // parallel with `_galleryPhotos` (see
+                                                      // `_mirrorDocumentToStorage`), so dropping
+                                                      // a tile MUST drop the entry at the very
+                                                      // same index — otherwise every later
+                                                      // upload is attributed to the WRONG photo
+                                                      // and a stale remote path ships in the
+                                                      // dossier.
+                                                      onTap: () => setState(() {
+                                                        _galleryPhotos
+                                                            .removeAt(index);
+                                                        if (index <
+                                                            _galleryRemotePaths
+                                                                .length) {
+                                                          final remote =
+                                                              _galleryRemotePaths
+                                                                  .removeAt(
+                                                                      index);
+                                                          if (remote != null) {
+                                                            unawaited(
+                                                                SupabaseStorageService
+                                                                    .deleteDocument(
+                                                                        remote));
+                                                          }
+                                                        }
+                                                      }),
+                                                      child: Container(
+                                                        decoration:
+                                                            const BoxDecoration(
+                                                          color: Colors.red,
+                                                          shape:
+                                                              BoxShape.circle,
+                                                        ),
+                                                        child: const Icon(
+                                                            Icons.close,
+                                                            color: Colors.white,
+                                                            size: 14),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    // Step 5: Documents Professionnels
+                    _Step(
+                      title: tr(context,
+                          fr: 'Document professionnel', ar: 'الوثيقة المهنية'),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Info banner
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: AppColors.primarySurface,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                  color:
+                                      AppColors.primary.withValues(alpha: 0.3)),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(Icons.verified_user_rounded,
+                                    color: AppColors.primary, size: 22),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    tr(
+                                      context,
+                                      fr: 'Un document officiel prouve que vous exercez dans ce domaine. Il vous permet d\'obtenir le badge "Certifié" et d\'être mis en avant.',
+                                      ar: 'وثيقة رسمية تثبت أنك محترف في هذا المجال. تمنحك شارة "موثّق" وترفع ظهورك للحرفاء.',
+                                    ),
+                                    style: const TextStyle(
+                                        color: AppColors.primaryDark,
+                                        fontSize: 12.5,
+                                        height: 1.4),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+
+                          // Document type selector
+                          Text(
+                            tr(context,
+                                fr: 'Type de document', ar: 'نوع الوثيقة'),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.textPrimary),
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              _DocTypeChip(
+                                label: tr(context, fr: 'Diplôme', ar: 'شهادة'),
+                                icon: Icons.school_rounded,
+                                value: 'diploma',
+                                selected: _docType == 'diploma',
+                                onTap: () =>
+                                    setState(() => _docType = 'diploma'),
+                              ),
+                              _DocTypeChip(
+                                label:
+                                    tr(context, fr: 'Patente', ar: 'البراءة'),
+                                icon: Icons.business_center_rounded,
+                                value: 'patent',
+                                selected: _docType == 'patent',
+                                onTap: () =>
+                                    setState(() => _docType = 'patent'),
+                              ),
+                              _DocTypeChip(
+                                label: tr(context, fr: 'Licence', ar: 'رخصة'),
+                                icon: Icons.assignment_rounded,
+                                value: 'license',
+                                selected: _docType == 'license',
+                                onTap: () =>
+                                    setState(() => _docType = 'license'),
+                              ),
+                              _DocTypeChip(
+                                label: tr(context,
+                                    fr: 'Carte pro', ar: 'بطاقة مهنية'),
+                                icon: Icons.badge_rounded,
+                                value: 'card',
+                                selected: _docType == 'card',
+                                onTap: () => setState(() => _docType = 'card'),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 24),
+
+                          // Upload document photo
+                          Text(
+                            tr(context,
+                                fr: 'Photo du document', ar: 'صورة الوثيقة'),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.textPrimary),
+                          ),
+                          const SizedBox(height: 10),
+                          GestureDetector(
+                            // REAL capture: camera or gallery. Nothing is marked
+                            // "uploaded" unless a photo actually came back.
+                            onTap: () => _chooseSource(_pickProof),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 300),
+                              width: double.infinity,
+                              height: 130,
+                              decoration: BoxDecoration(
+                                color: _docPhotoPath != null
+                                    ? AppColors.success.withValues(alpha: 0.08)
+                                    : AppColors.background,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: _docPhotoPath != null
+                                      ? AppColors.success
+                                      : AppColors.primary,
+                                  width: 1.5,
+                                  style: BorderStyle.solid,
+                                ),
+                              ),
+                              child: _docPhotoPath != null
+                                  ? Row(
+                                      children: [
+                                        // The REAL document photo, clipped and
+                                        // covered inside a bounded tile.
+                                        SizedBox(
+                                          width: 110,
+                                          height: 130,
+                                          child: AppImage(
+                                            _docPhotoPath!,
+                                            borderRadius:
+                                                const BorderRadius.only(
+                                              topLeft: Radius.circular(14.5),
+                                              bottomLeft: Radius.circular(14.5),
+                                            ),
+                                            fit: BoxFit.cover,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              const Icon(
+                                                  Icons.check_circle_rounded,
+                                                  color: AppColors.success,
+                                                  size: 32),
+                                              const SizedBox(height: 6),
+                                              Text(
+                                                tr(context,
+                                                    fr: 'Document ajouté ✓',
+                                                    ar: 'تمت إضافة الوثيقة ✓'),
+                                                style: const TextStyle(
+                                                    color: AppColors.success,
+                                                    fontWeight:
+                                                        FontWeight.bold),
+                                              ),
+                                              TextButton(
+                                                onPressed: () =>
+                                                    _chooseSource(_pickProof),
+                                                child: Text(
+                                                  tr(context,
+                                                      fr: 'Changer',
+                                                      ar: 'تغيير'),
+                                                  style: const TextStyle(
+                                                      color: AppColors
+                                                          .textSecondary,
+                                                      fontSize: 12),
                                                 ),
                                               ),
                                             ],
                                           ),
-                                        );
-                                      },
+                                        ),
+                                      ],
+                                    )
+                                  : Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        const Icon(Icons.add_a_photo_rounded,
+                                            color: AppColors.primary, size: 36),
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          tr(context,
+                                              fr: 'Appuyer pour photographier',
+                                              ar: 'اضغط لالتقاط صورة'),
+                                          style: const TextStyle(
+                                              color: AppColors.primary,
+                                              fontWeight: FontWeight.w600),
+                                        ),
+                                        Text(
+                                          tr(context,
+                                              fr: 'Photo nette et lisible',
+                                              ar: 'صورة واضحة ومقروءة'),
+                                          style: const TextStyle(
+                                              color: AppColors.textSecondary,
+                                              fontSize: 11),
+                                        ),
+                                      ],
                                     ),
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+
+                          // Selfie with document
+                          Text(
+                            tr(context,
+                                fr: 'Selfie avec le document',
+                                ar: 'صورة سيلفي مع الوثيقة'),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.textPrimary),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            tr(
+                              context,
+                              fr: 'Prenez une photo de vous tenant le document pour confirmer votre identité.',
+                              ar: 'التقط صورة لك وأنت تمسك بالوثيقة لتأكيد هويتك.',
+                            ),
+                            style: const TextStyle(
+                                color: AppColors.textSecondary, fontSize: 12),
+                          ),
+                          const SizedBox(height: 10),
+                          GestureDetector(
+                            // REAL capture: the selfie is a real photo (camera
+                            // first, gallery as fallback), never a silent flag.
+                            onTap: () => _chooseSource(_pickSelfie),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 300),
+                              width: double.infinity,
+                              height: 130,
+                              decoration: BoxDecoration(
+                                color: _selfiePhotoPath != null
+                                    ? AppColors.success.withValues(alpha: 0.08)
+                                    : AppColors.background,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: _selfiePhotoPath != null
+                                      ? AppColors.success
+                                      : Colors.grey.shade400,
+                                  width: 1.5,
+                                ),
+                              ),
+                              child: _selfiePhotoPath != null
+                                  ? Row(
+                                      children: [
+                                        SizedBox(
+                                          width: 110,
+                                          height: 130,
+                                          child: AppImage(
+                                            _selfiePhotoPath!,
+                                            borderRadius:
+                                                const BorderRadius.only(
+                                              topLeft: Radius.circular(14.5),
+                                              bottomLeft: Radius.circular(14.5),
+                                            ),
+                                            fit: BoxFit.cover,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              const Icon(
+                                                  Icons.check_circle_rounded,
+                                                  color: AppColors.success,
+                                                  size: 32),
+                                              const SizedBox(height: 6),
+                                              Text(
+                                                tr(context,
+                                                    fr: 'Selfie ajouté ✓',
+                                                    ar: 'تمت إضافة الصورة ✓'),
+                                                style: const TextStyle(
+                                                    color: AppColors.success,
+                                                    fontWeight:
+                                                        FontWeight.bold),
+                                              ),
+                                              TextButton(
+                                                onPressed: () =>
+                                                    _chooseSource(_pickSelfie),
+                                                child: Text(
+                                                  tr(context,
+                                                      fr: 'Changer',
+                                                      ar: 'تغيير'),
+                                                  style: const TextStyle(
+                                                      color: AppColors
+                                                          .textSecondary,
+                                                      fontSize: 12),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        const Icon(Icons.face_rounded,
+                                            color: Colors.grey, size: 36),
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          tr(context,
+                                              fr: 'Selfie avec le document',
+                                              ar: 'سيلفي مع الوثيقة'),
+                                          style: const TextStyle(
+                                              color: Colors.grey,
+                                              fontWeight: FontWeight.w600),
+                                        ),
+                                        Text(
+                                          tr(context,
+                                              fr: 'Recommandé pour une vérification rapide',
+                                              ar: 'مُوصى به للتحقق السريع'),
+                                          style: const TextStyle(
+                                              color: AppColors.textSecondary,
+                                              fontSize: 11),
+                                        ),
+                                      ],
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+
+                          // Warning note
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: AppColors.secondarySurface,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(Icons.info_outline_rounded,
+                                    color: AppColors.secondary, size: 20),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    tr(
+                                      context,
+                                      fr: 'Vos documents sont traités en toute confidentialité. La vérification prend 24–48h.',
+                                      ar: 'وثائقك تُعالَج بسرية تامة. المراجعة تستغرق 24 إلى 48 ساعة.',
+                                    ),
+                                    style: const TextStyle(
+                                        color: AppColors.secondaryDark,
+                                        fontSize: 12,
+                                        height: 1.4),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Bottom Bar navigation
+              Container(
+                color: Colors.white,
+                padding: const EdgeInsets.all(20),
+                child: Row(
+                  children: [
+                    if (_step > 0) ...[
+                      OutlinedButton(
+                        onPressed: _submitting ? null : _previousStep,
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                              vertical: 16, horizontal: 24),
+                          side: const BorderSide(color: Colors.grey),
+                        ),
+                        child: Text(
+                          tr(context, fr: 'Retour', ar: 'رجوع'),
+                          style: const TextStyle(color: AppColors.textPrimary),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
                     ],
-                  ),
-                ),
-
-                // Step 5: Documents Professionnels
-                _Step(
-                  title: tr(context,
-                      fr: 'Document professionnel', ar: 'الوثيقة المهنية'),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Info banner
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: AppColors.primarySurface,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                              color: AppColors.primary.withValues(alpha: 0.3)),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: _submitting ? null : _next,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.secondary,
+                          padding: const EdgeInsets.symmetric(vertical: 16),
                         ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Icon(Icons.verified_user_rounded,
-                                color: AppColors.primary, size: 22),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                tr(
-                                  context,
-                                  fr: 'Un document officiel prouve que vous exercez dans ce domaine. Il vous permet d\'obtenir le badge "Certifié" et d\'être mis en avant.',
-                                  ar: 'وثيقة رسمية تثبت أنك محترف في هذا المجال. تمنحك شارة "موثّق" وترفع ظهورك للحرفاء.',
-                                ),
+                        child: _submitting
+                            ? const SizedBox(
+                                width: 24,
+                                height: 24,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2.5),
+                              )
+                            : Text(
+                                _step < 4
+                                    ? tr(context, fr: 'Suivant', ar: 'التالي')
+                                    : tr(context, fr: 'Soumettre', ar: 'إرسال'),
                                 style: const TextStyle(
-                                    color: AppColors.primaryDark,
-                                    fontSize: 12.5,
-                                    height: 1.4),
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.white),
                               ),
-                            ),
-                          ],
-                        ),
                       ),
-                      const SizedBox(height: 20),
-
-                      // Document type selector
-                      Text(
-                        tr(context, fr: 'Type de document', ar: 'نوع الوثيقة'),
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary),
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _DocTypeChip(
-                            label: tr(context, fr: 'Diplôme', ar: 'شهادة'),
-                            icon: Icons.school_rounded,
-                            value: 'diploma',
-                            selected: _docType == 'diploma',
-                            onTap: () => setState(() => _docType = 'diploma'),
-                          ),
-                          _DocTypeChip(
-                            label: tr(context, fr: 'Patente', ar: 'البراءة'),
-                            icon: Icons.business_center_rounded,
-                            value: 'patent',
-                            selected: _docType == 'patent',
-                            onTap: () => setState(() => _docType = 'patent'),
-                          ),
-                          _DocTypeChip(
-                            label: tr(context, fr: 'Licence', ar: 'رخصة'),
-                            icon: Icons.assignment_rounded,
-                            value: 'license',
-                            selected: _docType == 'license',
-                            onTap: () => setState(() => _docType = 'license'),
-                          ),
-                          _DocTypeChip(
-                            label:
-                                tr(context, fr: 'Carte pro', ar: 'بطاقة مهنية'),
-                            icon: Icons.badge_rounded,
-                            value: 'card',
-                            selected: _docType == 'card',
-                            onTap: () => setState(() => _docType = 'card'),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 24),
-
-                      // Upload document photo
-                      Text(
-                        tr(context,
-                            fr: 'Photo du document', ar: 'صورة الوثيقة'),
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary),
-                      ),
-                      const SizedBox(height: 10),
-                      GestureDetector(
-                        // REAL capture: camera or gallery. Nothing is marked
-                        // "uploaded" unless a photo actually came back.
-                        onTap: () => _chooseSource(_pickProof),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 300),
-                          width: double.infinity,
-                          height: 130,
-                          decoration: BoxDecoration(
-                            color: _docPhotoPath != null
-                                ? AppColors.success.withValues(alpha: 0.08)
-                                : AppColors.background,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: _docPhotoPath != null
-                                  ? AppColors.success
-                                  : AppColors.primary,
-                              width: 1.5,
-                              style: BorderStyle.solid,
-                            ),
-                          ),
-                          child: _docPhotoPath != null
-                              ? Row(
-                                  children: [
-                                    // The REAL document photo, clipped and
-                                    // covered inside a bounded tile.
-                                    SizedBox(
-                                      width: 110,
-                                      height: 130,
-                                      child: AppImage(
-                                        _docPhotoPath!,
-                                        borderRadius: const BorderRadius.only(
-                                          topLeft: Radius.circular(14.5),
-                                          bottomLeft: Radius.circular(14.5),
-                                        ),
-                                        fit: BoxFit.cover,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          const Icon(Icons.check_circle_rounded,
-                                              color: AppColors.success,
-                                              size: 32),
-                                          const SizedBox(height: 6),
-                                          Text(
-                                            tr(context,
-                                                fr: 'Document ajouté ✓',
-                                                ar: 'تمت إضافة الوثيقة ✓'),
-                                            style: const TextStyle(
-                                                color: AppColors.success,
-                                                fontWeight: FontWeight.bold),
-                                          ),
-                                          TextButton(
-                                            onPressed: () =>
-                                                _chooseSource(_pickProof),
-                                            child: Text(
-                                              tr(context,
-                                                  fr: 'Changer', ar: 'تغيير'),
-                                              style: const TextStyle(
-                                                  color:
-                                                      AppColors.textSecondary,
-                                                  fontSize: 12),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                )
-                              : Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    const Icon(Icons.add_a_photo_rounded,
-                                        color: AppColors.primary, size: 36),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      tr(context,
-                                          fr: 'Appuyer pour photographier',
-                                          ar: 'اضغط لالتقاط صورة'),
-                                      style: const TextStyle(
-                                          color: AppColors.primary,
-                                          fontWeight: FontWeight.w600),
-                                    ),
-                                    Text(
-                                      tr(context,
-                                          fr: 'JPG, PNG, PDF',
-                                          ar: 'JPG، PNG، PDF'),
-                                      style: const TextStyle(
-                                          color: AppColors.textSecondary,
-                                          fontSize: 11),
-                                    ),
-                                  ],
-                                ),
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-
-                      // Selfie with document
-                      Text(
-                        tr(context,
-                            fr: 'Selfie avec le document',
-                            ar: 'صورة سيلفي مع الوثيقة'),
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        tr(
-                          context,
-                          fr: 'Prenez une photo de vous tenant le document pour confirmer votre identité.',
-                          ar: 'التقط صورة لك وأنت تمسك بالوثيقة لتأكيد هويتك.',
-                        ),
-                        style: const TextStyle(
-                            color: AppColors.textSecondary, fontSize: 12),
-                      ),
-                      const SizedBox(height: 10),
-                      GestureDetector(
-                        // REAL capture: the selfie is a real photo (camera
-                        // first, gallery as fallback), never a silent flag.
-                        onTap: () => _chooseSource(_pickSelfie),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 300),
-                          width: double.infinity,
-                          height: 130,
-                          decoration: BoxDecoration(
-                            color: _selfiePhotoPath != null
-                                ? AppColors.success.withValues(alpha: 0.08)
-                                : AppColors.background,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: _selfiePhotoPath != null
-                                  ? AppColors.success
-                                  : Colors.grey.shade400,
-                              width: 1.5,
-                            ),
-                          ),
-                          child: _selfiePhotoPath != null
-                              ? Row(
-                                  children: [
-                                    SizedBox(
-                                      width: 110,
-                                      height: 130,
-                                      child: AppImage(
-                                        _selfiePhotoPath!,
-                                        borderRadius: const BorderRadius.only(
-                                          topLeft: Radius.circular(14.5),
-                                          bottomLeft: Radius.circular(14.5),
-                                        ),
-                                        fit: BoxFit.cover,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          const Icon(Icons.check_circle_rounded,
-                                              color: AppColors.success,
-                                              size: 32),
-                                          const SizedBox(height: 6),
-                                          Text(
-                                            tr(context,
-                                                fr: 'Selfie ajouté ✓',
-                                                ar: 'تمت إضافة الصورة ✓'),
-                                            style: const TextStyle(
-                                                color: AppColors.success,
-                                                fontWeight: FontWeight.bold),
-                                          ),
-                                          TextButton(
-                                            onPressed: () =>
-                                                _chooseSource(_pickSelfie),
-                                            child: Text(
-                                              tr(context,
-                                                  fr: 'Changer', ar: 'تغيير'),
-                                              style: const TextStyle(
-                                                  color:
-                                                      AppColors.textSecondary,
-                                                  fontSize: 12),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                )
-                              : Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    const Icon(Icons.face_rounded,
-                                        color: Colors.grey, size: 36),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      tr(context,
-                                          fr: 'Selfie avec le document',
-                                          ar: 'سيلفي مع الوثيقة'),
-                                      style: const TextStyle(
-                                          color: Colors.grey,
-                                          fontWeight: FontWeight.w600),
-                                    ),
-                                    Text(
-                                      tr(context,
-                                          fr: 'Recommandé pour une vérification rapide',
-                                          ar: 'مُوصى به للتحقق السريع'),
-                                      style: const TextStyle(
-                                          color: AppColors.textSecondary,
-                                          fontSize: 11),
-                                    ),
-                                  ],
-                                ),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Warning note
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: AppColors.secondarySurface,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Icon(Icons.info_outline_rounded,
-                                color: AppColors.secondary, size: 20),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                tr(
-                                  context,
-                                  fr: 'Vos documents sont traités en toute confidentialité. La vérification prend 24–48h.',
-                                  ar: 'وثائقك تُعالَج بسرية تامة. المراجعة تستغرق 24 إلى 48 ساعة.',
-                                ),
-                                style: const TextStyle(
-                                    color: AppColors.secondaryDark,
-                                    fontSize: 12,
-                                    height: 1.4),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-
-          // Bottom Bar navigation
-          Container(
-            color: Colors.white,
-            padding: const EdgeInsets.all(20),
-            child: Row(
-              children: [
-                if (_step > 0) ...[
-                  OutlinedButton(
-                    onPressed: () {
-                      _pageController.previousPage(
-                          duration: const Duration(milliseconds: 300),
-                          curve: Curves.easeInOut);
-                      setState(() => _step--);
-                    },
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                          vertical: 16, horizontal: 24),
-                      side: const BorderSide(color: Colors.grey),
-                    ),
-                    child: Text(
-                      tr(context, fr: 'Retour', ar: 'رجوع'),
-                      style: const TextStyle(color: AppColors.textPrimary),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                ],
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: _submitting ? null : _next,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.secondary,
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                    ),
-                    child: Text(
-                      _step < 4
-                          ? tr(context, fr: 'Suivant', ar: 'التالي')
-                          : tr(context, fr: 'Soumettre', ar: 'إرسال'),
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, color: Colors.white),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
+        ));
   }
 }
 

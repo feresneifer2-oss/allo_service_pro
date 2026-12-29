@@ -14,6 +14,23 @@ class UniformManagementScreen extends StatefulWidget {
 class _UniformManagementScreenState extends State<UniformManagementScreen> {
   String _filter = 'all'; // 'all', 'pending', 'shipped', 'delivered'
 
+  /// Runs a server write and says so when it was refused.
+  Future<void> _report(Future<bool> write) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final failed = tr(context,
+        fr: 'Échec : rien n\'a été modifié.', ar: 'فشل: لم يتغيّر شيء.');
+    if (!await write) {
+      messenger.showSnackBar(
+          SnackBar(content: Text(failed), backgroundColor: AppColors.error));
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    UniformManagementStore.hydrate();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -108,10 +125,11 @@ class _UniformManagementScreenState extends State<UniformManagementScreen> {
                     return _UniformRequestCard(
                       request: request,
                       onStatusChange: (status) {
-                        UniformManagementStore.updateStatus(request.id, status);
+                        _report(UniformManagementStore.updateStatus(
+                            request.id, status));
                       },
                       onDelete: () {
-                        _showDeleteDialog(request.id);
+                        _showDeleteDialog(request);
                       },
                     );
                   },
@@ -146,31 +164,30 @@ class _UniformManagementScreenState extends State<UniformManagementScreen> {
             TextField(
               controller: proNameController,
               decoration: const InputDecoration(
-                labelText: 'Nom du professionnel',
-                labelStyle: TextStyle(color: AppColors.slate400),
+                hintText: 'Nom du professionnel',
               ),
-              style: const TextStyle(color: Colors.white),
+              style: const TextStyle(color: AppColors.textPrimary),
             ),
+            const SizedBox(height: 12),
             TextField(
               controller: addressController,
               decoration: const InputDecoration(
-                labelText: 'Adresse de livraison',
-                labelStyle: TextStyle(color: AppColors.slate400),
+                hintText: 'Adresse de livraison',
               ),
-              style: const TextStyle(color: Colors.white),
+              style: const TextStyle(color: AppColors.textPrimary),
             ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Annuler'),
+            child: Text(tr(context, fr: 'Annuler', ar: 'إلغاء')),
           ),
           ElevatedButton(
             onPressed: () {
               if (proNameController.text.isNotEmpty &&
                   addressController.text.isNotEmpty) {
-                UniformManagementStore.addUniformRequest(
+                _report(UniformManagementStore.addUniformRequest(
                   UniformRequest(
                     id: DateTime.now().millisecondsSinceEpoch.toString(),
                     proName: proNameController.text,
@@ -179,7 +196,7 @@ class _UniformManagementScreenState extends State<UniformManagementScreen> {
                     status: 'pending',
                     requestedAt: DateTime.now(),
                   ),
-                );
+                ));
                 Navigator.pop(context);
               }
             },
@@ -189,31 +206,28 @@ class _UniformManagementScreenState extends State<UniformManagementScreen> {
           ),
         ],
       ),
-    ).whenComplete(() {
-      proNameController.dispose();
-      addressController.dispose();
-    });
+    );
   }
 
-  void _showDeleteDialog(String requestId) {
+  void _showDeleteDialog(UniformRequest request) {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: AppColors.slate800,
         title: const Text('Supprimer la demande',
             style: TextStyle(color: Colors.white)),
-        content: const Text(
-          'Êtes-vous sûr de vouloir supprimer cette demande?',
-          style: TextStyle(color: AppColors.slate400),
+        content: Text(
+          'Supprimer la demande de « ${request.proName} » ?',
+          style: const TextStyle(color: AppColors.slate400),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Annuler'),
+            child: Text(tr(context, fr: 'Annuler', ar: 'إلغاء')),
           ),
           ElevatedButton(
             onPressed: () {
-              UniformManagementStore.deleteRequest(requestId);
+              _report(UniformManagementStore.deleteRequest(request.id));
               Navigator.pop(context);
             },
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),

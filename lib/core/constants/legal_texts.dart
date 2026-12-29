@@ -10,11 +10,11 @@ class LegalTexts {
   // Hard-coded "Dernière mise à jour …" / "آخر تحديث …" strings are moved
   // here so the *approved* legal body never has to be touched when the
   // policy is revised — only `_legalDate` / `_appVersion` change.
-  static const String _legalDate = '20 septembre 2026';
+  static const String _legalDate = '25 décembre 2026';
 
   /// Arabic-localized form of the SAME date (CodeRabbit): the Arabic legal
   /// headers must not carry a French month name ("20 septembre 2026").
-  static const String _legalDateAr = '20 سبتمبر 2026';
+  static const String _legalDateAr = '25 ديسمبر 2026';
 
   static const String _appVersion = '2.0';
 
@@ -141,7 +141,9 @@ class LegalTexts {
       'وصول مقيّدة، ولا يطّلع على مستندات التحقق إلا فريق المراجعة.\n'
       '6. حقوق المستخدم: يمكنك تعديل بياناتك في أي وقت من إعدادات البروفايل، '
       'ومسح جلستك وبياناتك المحلية المخزنة على هذا الجهاز عبر خيار «تسجيل '
-      'الخروج». لأي طلب آخر يخص بياناتك تواصل معنا عبر الدعم.\n'
+      'الخروج». ويمكنك أيضاً حذف حسابك نهائياً مع طلباتك ورسائلك وصورك عبر '
+      'خيار «حذف الحساب» في البروفايل. لأي طلب آخر يخص بياناتك تواصل معنا '
+      'عبر الدعم.\n'
       '7. خصوصية الأطفال: التطبيق غير موجّه لمن هم دون 18 سنة، ولا نجمع '
       'بياناتهم عن قصد.\n'
       '8. التعديلات: قد نُحدّث سياسة الخصوصية، وسنُشعرك بأي تغيير جوهري داخل '
@@ -171,8 +173,10 @@ class LegalTexts {
       "pièces justificatives.\n"
       "6. Vos droits: vous pouvez modifier vos données à tout moment depuis "
       "votre profil, et effacer votre session ainsi que les données locales "
-      "stockées sur cet appareil via l'option « Déconnexion ». Pour toute autre "
-      "demande, contactez le support.\n"
+      "stockées sur cet appareil via l'option « Déconnexion ». Vous pouvez "
+      "aussi supprimer votre compte définitivement, avec vos demandes, vos "
+      "messages et vos photos, via « Supprimer mon compte » dans votre profil. "
+      "Pour toute autre demande, contactez le support.\n"
       "7. Mineurs: l'application ne s'adresse pas aux personnes de moins de "
       "18 ans.\n"
       "8. Modifications: cette politique peut être mise à jour; tout changement "

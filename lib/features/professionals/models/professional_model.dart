@@ -8,6 +8,9 @@ class ProfessionalModel {
   final double rating;
   final String city; // Arabic city name
   final String cityFr; // French city name
+
+  /// Every governorate served (French names); [cityFr] is only the first one.
+  final List<String> zones;
   final int servicesCount;
   final bool verified;
   final bool availableNow;
@@ -51,6 +54,7 @@ class ProfessionalModel {
     required this.rating,
     required this.city,
     this.cityFr = '',
+    this.zones = const [],
     required this.servicesCount,
     this.verified = true,
     this.availableNow = false,
@@ -96,6 +100,7 @@ class ProfessionalModel {
       rating: rating,
       city: city,
       cityFr: cityFr,
+      zones: zones,
       servicesCount: servicesCount,
       verified: verified,
       availableNow: value,

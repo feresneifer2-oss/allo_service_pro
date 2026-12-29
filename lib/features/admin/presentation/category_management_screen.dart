@@ -13,6 +13,23 @@ class CategoryManagementScreen extends StatefulWidget {
 }
 
 class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
+  /// Runs a server write and says so when it was refused.
+  Future<void> _report(Future<bool> write) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final failed = tr(context,
+        fr: 'Échec : rien n\'a été modifié.', ar: 'فشل: لم يتغيّر شيء.');
+    if (!await write) {
+      messenger.showSnackBar(
+          SnackBar(content: Text(failed), backgroundColor: AppColors.error));
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    CategoryManagementStore.hydrate();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -29,14 +46,15 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
         valueListenable: CategoryManagementStore.categories,
         builder: (context, categories, _) {
           return ListView.builder(
-            padding: const EdgeInsets.all(16),
+            // Room for the round button over the last row.
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
             itemCount: categories.length,
             itemBuilder: (context, index) {
               final category = categories[index];
               return _CategoryCard(
                 category: category,
                 onEdit: () => _showEditCategoryDialog(category),
-                onDelete: () => _showDeleteCategoryDialog(category.id),
+                onDelete: () => _showDeleteCategoryDialog(category),
                 onAddType: () => _showAddTypeDialog(category.id),
               );
             },
@@ -54,7 +72,6 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
   void _showAddCategoryDialog() {
     final frController = TextEditingController();
     final arController = TextEditingController();
-    IconData? selectedIcon;
 
     showDialog(
       context: context,
@@ -69,69 +86,37 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
             TextField(
               controller: frController,
               decoration: const InputDecoration(
-                labelText: 'Nom (Français)',
-                labelStyle: TextStyle(color: AppColors.slate400),
+                hintText: 'Nom (Français)',
               ),
-              style: const TextStyle(color: Colors.white),
+              style: const TextStyle(color: AppColors.textPrimary),
             ),
+            const SizedBox(height: 12),
             TextField(
               controller: arController,
               decoration: const InputDecoration(
-                labelText: 'Nom (Arabe)',
-                labelStyle: TextStyle(color: AppColors.slate400),
+                hintText: 'Nom (Arabe)',
               ),
-              style: const TextStyle(color: Colors.white),
-            ),
-            const SizedBox(height: 16),
-            const Text('Choisir une icône:',
-                style: TextStyle(color: AppColors.slate400)),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: [
-                Icons.home_rounded,
-                Icons.directions_car_rounded,
-                Icons.health_and_safety_rounded,
-                Icons.brush_rounded,
-                Icons.school_rounded,
-                Icons.computer_rounded,
-                Icons.restaurant_rounded,
-                Icons.construction_rounded,
-                Icons.pets_rounded,
-                Icons.business_rounded,
-              ].map((icon) {
-                return IconButton(
-                  icon: Icon(icon),
-                  color:
-                      selectedIcon == icon ? AppColors.secondary : Colors.grey,
-                  onPressed: () {
-                    setState(() => selectedIcon = icon);
-                    Navigator.pop(context);
-                    _showAddCategoryDialog();
-                  },
-                );
-              }).toList(),
+              style: const TextStyle(color: AppColors.textPrimary),
             ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Annuler'),
+            child: Text(tr(context, fr: 'Annuler', ar: 'إلغاء')),
           ),
           ElevatedButton(
             onPressed: () {
               if (frController.text.isNotEmpty &&
-                  arController.text.isNotEmpty &&
-                  selectedIcon != null) {
-                CategoryManagementStore.addCategory(
+                  arController.text.isNotEmpty) {
+                _report(CategoryManagementStore.addCategory(
                   ServiceCategoryData(
                     id: DateTime.now().millisecondsSinceEpoch.toString(),
-                    icon: selectedIcon!,
+                    icon: Icons.category_rounded,
                     nameFr: frController.text,
                     nameAr: arController.text,
                   ),
-                );
+                ));
                 Navigator.pop(context);
               }
             },
@@ -141,10 +126,7 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
           ),
         ],
       ),
-    ).whenComplete(() {
-      frController.dispose();
-      arController.dispose();
-    });
+    );
   }
 
   void _showEditCategoryDialog(ServiceCategoryData category) {
@@ -164,31 +146,30 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
             TextField(
               controller: frController,
               decoration: const InputDecoration(
-                labelText: 'Nom (Français)',
-                labelStyle: TextStyle(color: AppColors.slate400),
+                hintText: 'Nom (Français)',
               ),
-              style: const TextStyle(color: Colors.white),
+              style: const TextStyle(color: AppColors.textPrimary),
             ),
+            const SizedBox(height: 12),
             TextField(
               controller: arController,
               decoration: const InputDecoration(
-                labelText: 'Nom (Arabe)',
-                labelStyle: TextStyle(color: AppColors.slate400),
+                hintText: 'Nom (Arabe)',
               ),
-              style: const TextStyle(color: Colors.white),
+              style: const TextStyle(color: AppColors.textPrimary),
             ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Annuler'),
+            child: Text(tr(context, fr: 'Annuler', ar: 'إلغاء')),
           ),
           ElevatedButton(
             onPressed: () {
               if (frController.text.isNotEmpty &&
                   arController.text.isNotEmpty) {
-                CategoryManagementStore.updateCategory(
+                _report(CategoryManagementStore.updateCategory(
                   category.id,
                   ServiceCategoryData(
                     id: category.id,
@@ -196,7 +177,7 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                     nameFr: frController.text,
                     nameAr: arController.text,
                   ),
-                );
+                ));
                 Navigator.pop(context);
               }
             },
@@ -206,13 +187,10 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
           ),
         ],
       ),
-    ).whenComplete(() {
-      frController.dispose();
-      arController.dispose();
-    });
+    );
   }
 
-  void _showDeleteCategoryDialog(String categoryId) {
+  void _showDeleteCategoryDialog(ServiceCategoryData category) {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -220,18 +198,18 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
         backgroundColor: AppColors.slate800,
         title: const Text('Supprimer la catégorie',
             style: TextStyle(color: Colors.white)),
-        content: const Text(
-          'Êtes-vous sûr de vouloir supprimer cette catégorie?',
-          style: TextStyle(color: AppColors.slate400),
+        content: Text(
+          'Supprimer « ${category.nameFr} » et ses services ?',
+          style: const TextStyle(color: AppColors.slate400),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Annuler'),
+            child: Text(tr(context, fr: 'Annuler', ar: 'إلغاء')),
           ),
           ElevatedButton(
             onPressed: () {
-              CategoryManagementStore.deleteCategory(categoryId);
+              _report(CategoryManagementStore.deleteCategory(category.id));
               Navigator.pop(context);
             },
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
@@ -259,31 +237,30 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
             TextField(
               controller: frController,
               decoration: const InputDecoration(
-                labelText: 'Nom (Français)',
-                labelStyle: TextStyle(color: AppColors.slate400),
+                hintText: 'Nom (Français)',
               ),
-              style: const TextStyle(color: Colors.white),
+              style: const TextStyle(color: AppColors.textPrimary),
             ),
+            const SizedBox(height: 12),
             TextField(
               controller: arController,
               decoration: const InputDecoration(
-                labelText: 'Nom (Arabe)',
-                labelStyle: TextStyle(color: AppColors.slate400),
+                hintText: 'Nom (Arabe)',
               ),
-              style: const TextStyle(color: Colors.white),
+              style: const TextStyle(color: AppColors.textPrimary),
             ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Annuler'),
+            child: Text(tr(context, fr: 'Annuler', ar: 'إلغاء')),
           ),
           ElevatedButton(
             onPressed: () {
               if (frController.text.isNotEmpty &&
                   arController.text.isNotEmpty) {
-                CategoryManagementStore.addServiceToCategory(
+                _report(CategoryManagementStore.addServiceToCategory(
                   ServiceItem(
                     id: DateTime.now().millisecondsSinceEpoch.toString(),
                     categoryId: categoryId,
@@ -292,7 +269,7 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                     imagePath: '',
                     icon: Icons.build,
                   ),
-                );
+                ));
                 Navigator.pop(context);
               }
             },
@@ -302,10 +279,7 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
           ),
         ],
       ),
-    ).whenComplete(() {
-      frController.dispose();
-      arController.dispose();
-    });
+    );
   }
 }
 
@@ -324,12 +298,14 @@ class _CategoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return Card(
       margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: AppColors.slate800,
+      elevation: 0,
+      color: AppColors.slate800,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.secondary.withValues(alpha: 0.2)),
+        side: BorderSide(color: AppColors.secondary.withValues(alpha: 0.2)),
       ),
       child: ExpansionTile(
         iconColor: AppColors.secondary,

@@ -6,11 +6,16 @@ import 'package:allo_service_pro/core/models/request_status.dart';
 import 'package:allo_service_pro/core/theme/app_colors.dart';
 import 'package:allo_service_pro/features/auth/application/user_store.dart';
 import 'package:allo_service_pro/features/chat/presentation/chat_screen.dart';
+import 'package:allo_service_pro/features/chat/presentation/widgets/chat_closed_notice.dart';
 import 'package:allo_service_pro/features/pro_dashboard/application/pro_profile_store.dart';
 import 'package:allo_service_pro/features/pro_dashboard/application/subscription_store.dart';
 import 'package:allo_service_pro/features/requests/application/request_store.dart';
 import 'package:allo_service_pro/features/requests/models/service_request.dart';
+import 'package:allo_service_pro/features/requests/presentation/widgets/order_photos_strip.dart';
 import 'package:allo_service_pro/shared/app_locale.dart';
+import 'package:allo_service_pro/shared/widgets/header_actions.dart';
+import 'package:allo_service_pro/shared/widgets/empty_state_widget.dart';
+import 'package:allo_service_pro/shared/widgets/pull_to_refresh.dart';
 import 'package:allo_service_pro/shared/widgets/status_badge.dart';
 
 class ProDashboardScreen extends StatelessWidget {
@@ -19,7 +24,7 @@ class ProDashboardScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.slate900,
+      backgroundColor: AppColors.background,
       body: SafeArea(
         child: ValueListenableBuilder(
           valueListenable: RequestStore.requests,
@@ -43,71 +48,65 @@ class ProDashboardScreen extends StatelessWidget {
                       Row(
                         children: [
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                ValueListenableBuilder<UserModel?>(
-                                  valueListenable: UserStore.user,
-                                  builder: (_, user, __) {
-                                    // Real session name — never an e-mail or a
-                                    // placeholder: empty resolves to a nameless
-                                    // greeting, exactly like the profile page.
-                                    final raw = user?.name.trim() ?? '';
-                                    final name = raw.isNotEmpty
-                                        ? raw.split(' ').first
-                                        : '';
-                                    return Text(
-                                      name.isNotEmpty
-                                          ? tr(
-                                              context,
-                                              fr: 'Bonjour $name 👋',
-                                              ar: 'مرحبا $name 👋',
-                                            )
-                                          : tr(
-                                              context,
-                                              fr: 'Bonjour 👋',
-                                              ar: 'مرحبا 👋',
-                                            ),
-                                      style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 26,
-                                          fontWeight: FontWeight.w800),
-                                    );
-                                  },
-                                ),
-                                const SizedBox(height: 4),
-                                Row(
-                                  children: [
-                                    Container(
-                                      width: 10,
-                                      height: 10,
-                                      decoration: BoxDecoration(
-                                        color: available
-                                            ? AppColors.success
-                                            : AppColors.error,
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      available
-                                          ? tr(context,
-                                              fr: 'Disponible', ar: 'متاح')
-                                          : tr(context,
-                                              fr: 'Indisponible',
-                                              ar: 'غير متاح'),
-                                      style: TextStyle(
-                                        color: available
-                                            ? AppColors.success
-                                            : AppColors.error,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
+                            child: ValueListenableBuilder<UserModel?>(
+                              valueListenable: UserStore.user,
+                              builder: (_, user, __) {
+                                // Real session name — never an e-mail or a
+                                // placeholder: empty resolves to a nameless
+                                // greeting, exactly like the profile page.
+                                final raw = user?.name.trim() ?? '';
+                                final name =
+                                    raw.isNotEmpty ? raw.split(' ').first : '';
+                                return Text(
+                                  name.isNotEmpty
+                                      ? tr(
+                                          context,
+                                          fr: 'Bonjour $name 👋',
+                                          ar: 'مرحبا $name 👋',
+                                        )
+                                      : tr(
+                                          context,
+                                          fr: 'Bonjour 👋',
+                                          ar: 'مرحبا 👋',
+                                        ),
+                                  style: const TextStyle(
+                                      color: AppColors.textPrimary,
+                                      fontSize: 26,
+                                      fontWeight: FontWeight.w800),
+                                );
+                              },
                             ),
                           ),
+                          const LanguageButton(),
+                          const NotificationBell(),
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          Container(
+                            width: 10,
+                            height: 10,
+                            decoration: BoxDecoration(
+                              color: available
+                                  ? AppColors.success
+                                  : AppColors.error,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            available
+                                ? tr(context, fr: 'Disponible', ar: 'متاح')
+                                : tr(context,
+                                    fr: 'Indisponible', ar: 'غير متاح'),
+                            style: TextStyle(
+                              color: available
+                                  ? AppColors.success
+                                  : AppColors.error,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const Spacer(),
                           Switch(
                             value: available,
                             activeThumbColor: AppColors.success,
@@ -123,7 +122,7 @@ class ProDashboardScreen extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 24),
-                      Row(
+                      _StatRow(
                         children: [
                           Expanded(
                             child: _StatCard(
@@ -146,22 +145,7 @@ class ProDashboardScreen extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 12),
-                      ValueListenableBuilder<int>(
-                        valueListenable: ProProfileStore.tokens,
-                        builder: (context, tokenCount, _) {
-                          return ValueListenableBuilder<bool>(
-                            valueListenable: SubscriptionStore.isPaidSubscriber,
-                            builder: (_, isPaid, __) => _StatCard(
-                              label: tr(context, fr: 'Tokens', ar: 'توكن'),
-                              value: isPaid ? '∞' : '$tokenCount',
-                              color: AppColors.success,
-                              icon: Icons.diamond_rounded,
-                            ),
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
+                      _StatRow(
                         children: [
                           Expanded(
                             child: ValueListenableBuilder<int>(
@@ -183,7 +167,7 @@ class ProDashboardScreen extends StatelessWidget {
                               valueListenable: ProProfileStore.rating,
                               builder: (_, v, __) => _StatCard(
                                 label: tr(context, fr: 'Note', ar: 'التقييم'),
-                                value: v.toStringAsFixed(1),
+                                value: v > 0 ? v.toStringAsFixed(1) : '–',
                                 color: AppColors.secondary,
                                 icon: Icons.star_rounded,
                               ),
@@ -230,7 +214,9 @@ class ProDashboardScreen extends StatelessWidget {
                                               ? tr(context,
                                                   fr: 'Illimité',
                                                   ar: 'غير محدود')
-                                              : '$tokens Tokens',
+                                              : tr(context,
+                                                  fr: '$tokens Tokens',
+                                                  ar: '$tokens توكن'),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
@@ -260,6 +246,21 @@ class ProDashboardScreen extends StatelessWidget {
   }
 }
 
+/// Two stat cards of equal height, whatever the length of their labels.
+class _StatRow extends StatelessWidget {
+  const _StatRow({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
+        ),
+      );
+}
+
 class _StatCard extends StatelessWidget {
   const _StatCard({
     required this.label,
@@ -278,8 +279,9 @@ class _StatCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.slate800,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.border),
         boxShadow: [
           BoxShadow(
               color: Colors.black.withValues(alpha: .04),
@@ -296,7 +298,8 @@ class _StatCard extends StatelessWidget {
               style: TextStyle(
                   fontSize: 28, fontWeight: FontWeight.w800, color: color)),
           Text(label,
-              style: const TextStyle(color: AppColors.slate400, fontSize: 12)),
+              style: const TextStyle(
+                  color: AppColors.textSecondary, fontSize: 12)),
         ],
       ),
     );
@@ -313,41 +316,120 @@ class ProRequestsScreen extends StatefulWidget {
 class _ProRequestsScreenState extends State<ProRequestsScreen> {
   final _processingIds = <String>{};
 
-  static const _statusFlow = [
-    RequestStatus.accepted,
-    RequestStatus.enRoute,
-    RequestStatus.arrived,
-    RequestStatus.inProgress,
-    RequestStatus.completed,
-  ];
+  /// The single next step of a running job.
+  static ({RequestStatus next, String fr, String ar, IconData icon})? _nextStep(
+          RequestStatus status) =>
+      switch (status) {
+        RequestStatus.accepted => (
+            next: RequestStatus.enRoute,
+            fr: 'Je suis en route',
+            ar: 'أنا في الطريق',
+            icon: Icons.directions_car_rounded,
+          ),
+        RequestStatus.enRoute => (
+            next: RequestStatus.arrived,
+            fr: 'Je suis arrivé',
+            ar: 'وصلت',
+            icon: Icons.where_to_vote_rounded,
+          ),
+        RequestStatus.arrived => (
+            next: RequestStatus.inProgress,
+            fr: 'Commencer le service',
+            ar: 'بدء الخدمة',
+            icon: Icons.construction_rounded,
+          ),
+        RequestStatus.inProgress => (
+            next: RequestStatus.completed,
+            fr: 'Terminer le service',
+            ar: 'إنهاء الخدمة',
+            icon: Icons.task_alt_rounded,
+          ),
+        _ => null,
+      };
+
+  /// What needs an answer first, then the running jobs, then the history.
+  static int _rank(RequestStatus status) => status == RequestStatus.pending
+      ? 0
+      : _nextStep(status) != null
+          ? 1
+          : 2;
+
+  Future<void> _advance(ServiceRequest r, RequestStatus next) async {
+    if (next == RequestStatus.completed) {
+      // Final: the order can never be reopened.
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(tr(dialogContext,
+              fr: 'Service terminé ?', ar: 'هل انتهت الخدمة؟')),
+          content: Text(tr(dialogContext,
+              fr: 'Le client pourra laisser un avis. Vous ne pourrez plus modifier cette demande.',
+              ar: 'سيتمكن العميل من ترك تقييم. لن تتمكن من تعديل هذا الطلب.')),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(tr(dialogContext, fr: 'Pas encore', ar: 'ليس بعد')),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(tr(dialogContext, fr: 'Terminer', ar: 'إنهاء')),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    if (!_processingIds.add(r.id)) return;
+    setState(() {});
+    final ok = await RequestStore.updateStatus(r.id, next);
+    if (!mounted) return;
+    setState(() => _processingIds.remove(r.id));
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(tr(context,
+            fr: 'La mise à jour a échoué. Réessayez.',
+            ar: 'فشل التحديث. حاول مجددًا.')),
+        backgroundColor: AppColors.error,
+      ));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.slate900,
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: AppColors.slate800,
+        backgroundColor: Colors.white,
         title: Text(tr(context, fr: 'Demandes', ar: 'الطلبات'),
-            style: const TextStyle(color: Colors.white)),
-        iconTheme: const IconThemeData(color: Colors.white),
+            style: const TextStyle(color: AppColors.textPrimary)),
       ),
       body: ValueListenableBuilder<List<ServiceRequest>>(
         valueListenable: RequestStore.requests,
         builder: (context, all, _) {
           if (all.isEmpty) {
-            return Center(
-              child: Text(
-                tr(context, fr: 'Aucune demande', ar: 'لا طلبات'),
-                style: const TextStyle(color: AppColors.slate400),
+            return PullToRefresh(
+              fill: true,
+              child: EmptyStateWidget(
+                icon: Icons.inbox_rounded,
+                title: tr(context, fr: 'Aucune demande', ar: 'لا طلبات'),
+                message: tr(context,
+                    fr: 'Restez disponible : les nouvelles demandes arrivent ici.',
+                    ar: 'ابقَ متاحًا: ستصل الطلبات الجديدة هنا.'),
               ),
             );
           }
 
-          return ListView.builder(
+          final ordered = [...all]..sort((a, b) {
+              final byRank = _rank(a.status).compareTo(_rank(b.status));
+              return byRank != 0 ? byRank : b.createdAt.compareTo(a.createdAt);
+            });
+          return PullToRefresh(
+              child: ListView.builder(
             padding: const EdgeInsets.all(20),
-            itemCount: all.length,
+            itemCount: ordered.length,
             itemBuilder: (_, i) {
-              final r = all[i];
+              final r = ordered[i];
+              final step = _nextStep(r.status);
               final service =
                   tr(context, fr: r.serviceTitleFr, ar: r.serviceTitleAr);
 
@@ -355,8 +437,9 @@ class _ProRequestsScreenState extends State<ProRequestsScreen> {
                 margin: const EdgeInsets.only(bottom: 16),
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: AppColors.slate800,
+                  color: Colors.white,
                   borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: AppColors.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -366,7 +449,7 @@ class _ProRequestsScreenState extends State<ProRequestsScreen> {
                         Expanded(
                           child: Text(service,
                               style: const TextStyle(
-                                  color: Colors.white,
+                                  color: AppColors.textPrimary,
                                   fontWeight: FontWeight.w800,
                                   fontSize: 17)),
                         ),
@@ -374,18 +457,29 @@ class _ProRequestsScreenState extends State<ProRequestsScreen> {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    Text('📍 ${r.address}',
-                        style: const TextStyle(color: AppColors.slate400)),
-                    Text(
-                      '📅 ${r.dateTime.day}/${r.dateTime.month} 🕐 ${r.dateTime.hour}:${r.dateTime.minute.toString().padLeft(2, '0')}',
-                      style: const TextStyle(color: AppColors.slate400),
+                    if (r.customerName.trim().isNotEmpty)
+                      _InfoLine(Icons.person_rounded, r.customerName),
+                    _InfoLine(
+                        Icons.location_on_rounded, ownDirection(r.address)),
+                    _InfoLine(
+                      Icons.calendar_month_rounded,
+                      '${_two(r.dateTime.day)}/${_two(r.dateTime.month)}/${r.dateTime.year}'
+                      ' • ${_two(r.dateTime.hour)}:${_two(r.dateTime.minute)}',
                     ),
                     if (r.message.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       Text(r.message,
                           style: const TextStyle(
-                              color: AppColors.slate400,
+                              color: AppColors.textSecondary,
                               fontStyle: FontStyle.italic)),
+                    ],
+                    if (r.photoPaths.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      OrderPhotosStrip(
+                        key: ValueKey('photos_${r.id}'),
+                        requestId: r.id,
+                        paths: r.photoPaths,
+                      ),
                     ],
                     const SizedBox(height: 12),
                     if (r.status == RequestStatus.pending)
@@ -420,7 +514,9 @@ class _ProRequestsScreenState extends State<ProRequestsScreen> {
                                       }
                                     },
                               style: OutlinedButton.styleFrom(
-                                  foregroundColor: AppColors.error),
+                                foregroundColor: AppColors.error,
+                                minimumSize: const Size(0, 56),
+                              ),
                               child:
                                   Text(tr(context, fr: 'Refuser', ar: 'رفض')),
                             ),
@@ -477,54 +573,15 @@ class _ProRequestsScreenState extends State<ProRequestsScreen> {
                           ),
                         ],
                       ),
-                    if (r.status != RequestStatus.pending &&
-                        r.status != RequestStatus.refused &&
-                        r.status != RequestStatus.cancelled &&
-                        r.status != RequestStatus.completed) ...[
-                      const SizedBox(height: 8),
-                      DropdownButton<RequestStatus>(
-                        isExpanded: true,
-                        value: r.status,
-                        dropdownColor: AppColors.slate800,
-                        items: _statusFlow
-                            .map(
-                              (s) => DropdownMenuItem(
-                                value: s,
-                                child: Text(
-                                    tr(context,
-                                        fr: s.labelFr(s), ar: s.labelAr(s)),
-                                    style:
-                                        const TextStyle(color: Colors.white)),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: _processingIds.contains(r.id)
+                    if (step != null)
+                      ElevatedButton.icon(
+                        onPressed: _processingIds.contains(r.id)
                             ? null
-                            : (s) async {
-                                if (s == null) return;
-                                if (!_processingIds.add(r.id)) return;
-                                setState(() {});
-                                final messenger = ScaffoldMessenger.of(context);
-                                final failureText = tr(context,
-                                    fr: 'La mise à jour a échoué (10 requis / réessayez).',
-                                    ar: 'فشل التحديث (مطلوب 10 توكن / حاول مجددًا).');
-                                final ok =
-                                    await RequestStore.updateStatus(r.id, s);
-                                if (!ok && context.mounted) {
-                                  // Refused (insufficient tokens / backend refusal).
-                                  messenger.showSnackBar(
-                                    SnackBar(
-                                      content: Text(failureText),
-                                      backgroundColor: Colors.red,
-                                    ),
-                                  );
-                                }
-                                if (mounted) {
-                                  setState(() => _processingIds.remove(r.id));
-                                }
-                              },
+                            : () => _advance(r, step.next),
+                        icon: Icon(step.icon, size: 20),
+                        label: Text(tr(context, fr: step.fr, ar: step.ar)),
                       ),
-                    ],
+                    ChatClosedNotice(requestId: r.id),
                     if (RequestStore.isChatAllowed(r.id))
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
@@ -548,9 +605,34 @@ class _ProRequestsScreenState extends State<ProRequestsScreen> {
                 ),
               );
             },
-          );
+          ));
         },
       ),
     );
   }
+}
+
+String _two(int v) => v.toString().padLeft(2, '0');
+
+class _InfoLine extends StatelessWidget {
+  const _InfoLine(this.icon, this.text);
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 18, color: AppColors.slate400),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(text,
+                  style: const TextStyle(color: AppColors.textSecondary)),
+            ),
+          ],
+        ),
+      );
 }

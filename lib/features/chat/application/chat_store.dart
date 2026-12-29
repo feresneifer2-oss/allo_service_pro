@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../data/messages_repository.dart';
 import '../models/chat_message.dart';
+import '../../../core/models/request_status.dart';
 import '../models/chat_session.dart';
 import '../../../core/error/app_error_handler.dart';
 import '../../../core/services/supabase_storage_service.dart';
@@ -100,14 +101,27 @@ class ChatStore {
     return false;
   }
 
-  /// Auto-expiry window applied to newly opened chats. Admin-configurable,
-  /// business range: 48–72 hours (default 48h).
-  static int _expiryHours = 96;
+  /// Hours a chat stays open after the appointment. Chosen by the
+  /// administrator and read from the server (ChatSettingsRepository).
+  static const int _defaultExpiryHours = 96;
+  static int _expiryHours = _defaultExpiryHours;
   static int get expiryHours => _expiryHours;
 
+  /// Also moves the closing time of the rooms already open.
   static void setExpiryHours(int hours) {
-    if (hours < 48 || hours > 96) return;
+    if (hours < 24 || hours == _expiryHours) return;
+    final change = Duration(hours: hours - _expiryHours);
     _expiryHours = hours;
+    sessions.value = {
+      for (final s in sessions.value.values)
+        s.requestId: ChatSession(
+          requestId: s.requestId,
+          active: s.active,
+          activatedAt: s.activatedAt,
+          closedAt: s.closedAt,
+          expiresAt: s.expiresAt.add(change),
+        ),
+    };
   }
 
   static ChatSession? sessionOf(String requestId) => sessions.value[requestId];
@@ -119,16 +133,20 @@ class ChatStore {
   /// Called by [RequestStore] right after the 10-token deduction succeeds.
   static void activate(String requestId) {
     final map = Map<String, ChatSession>.from(sessions.value);
+    final now = DateTime.now();
+    // Counted from the APPOINTMENT, so that every phone finds the same time
+    // whenever it is opened, and a job booked ten days ahead keeps its chat.
+    final from = RequestStore.byId(requestId)?.dateTime ?? now;
     map[requestId] = ChatSession(
       requestId: requestId,
-      activatedAt: DateTime.now(),
-      expiryHours: _expiryHours,
+      activatedAt: now,
+      expiresAt: from.add(Duration(hours: _expiryHours)),
     );
     sessions.value = map;
   }
 
   /// Restores a session VERBATIM — same [ChatSession.activatedAt],
-  /// [ChatSession.expiryHours], active flag and close stamp.
+  /// [ChatSession.expiresAt], active flag and close stamp.
   ///
   /// ROLLBACK PATH ONLY (CodeRabbit): when an optimistic order transition is
   /// reverted because its Supabase write was genuinely refused, the chat
@@ -159,7 +177,7 @@ class ChatStore {
       active: false,
       activatedAt: current.activatedAt,
       closedAt: DateTime.now(),
-      expiryHours: current.expiryHours,
+      expiresAt: current.expiresAt,
     );
     sessions.value = map;
   }
@@ -443,10 +461,20 @@ class ChatStore {
   /// Deliberately conservative: anything that is not an `http(s)` URL is
   /// treated as local, because persisting it remotely can only ever produce an
   /// unreadable row.
+  ///
+  /// `<order id>/photo_….jpg` is the exception: a path of the private
+  /// `chat-media` bucket, already uploaded and readable by both parties.
+  /// Taking it for a device file kept every photo and voice note on the
+  /// sender's phone.
   static bool _isLocalMediaPath(String path) {
     final lower = path.toLowerCase();
-    return !lower.startsWith('http://') && !lower.startsWith('https://');
+    return !lower.startsWith('http://') &&
+        !lower.startsWith('https://') &&
+        !_storagePath.hasMatch(lower);
   }
+
+  static final RegExp _storagePath = RegExp(
+      r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[^/]+$');
 
   /// Upgrades the in-memory bubble's [ChatMessage.mediaPath] to the uploaded
   /// URL so the sender's own view and the counterpart's realtime copy agree.
@@ -532,6 +560,41 @@ class ChatStore {
     }
   }
 
+  /// Rooms whose history was already loaded: from then on, a message found by
+  /// a later refresh is news and is also written to the inbox.
+  static final Set<String> _loadedRooms = {};
+
+  /// Loads the history of one conversation. The live channel only delivers
+  /// what is sent while the app is open.
+  static Future<void> hydrate(String requestId) async {
+    final remote = await MessagesRepository.fetchMessages(requestId);
+    if (remote.isEmpty) return;
+    final known = {for (final m in forRequest(requestId)) m.id};
+    final fresh = [
+      for (final m in remote)
+        if (!known.contains(m.id)) m,
+    ];
+    if (_loadedRooms.contains(requestId)) {
+      fresh.forEach(applyRemoteMessage);
+    } else {
+      _loadedRooms.add(requestId);
+      if (fresh.isEmpty) return;
+      final map = Map<String, List<ChatMessage>>.from(messages.value);
+      map[requestId] = [...forRequest(requestId), ...fresh]
+        ..sort((a, b) => a.sentAt.compareTo(b.sentAt));
+      messages.value = map;
+    }
+  }
+
+  /// Refreshes every open conversation.
+  static Future<void> hydrateOpenRooms() async {
+    for (final r in RequestStore.requests.value) {
+      if (r.status.isActive && r.status != RequestStatus.pending) {
+        await hydrate(r.id);
+      }
+    }
+  }
+
   static void seedDemo(String requestId) {
     if (forRequest(requestId).isNotEmpty) return;
     send(
@@ -557,6 +620,8 @@ class ChatStore {
   /// next suite (the full `flutter test` run executes all files in one
   /// process). Prefer this over resetting seams individually in each test.
   static void reset() {
+    _loadedRooms.clear();
+    _expiryHours = _defaultExpiryHours;
     messages.value = {};
     sessions.value = {};
     undelivered.value = <String>{};

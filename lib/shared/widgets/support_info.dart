@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:allo_service_pro/core/theme/app_colors.dart';
+import 'package:allo_service_pro/shared/app_locale.dart';
 
 /// Static, NON-CLICKABLE Support block placed directly above the Sign-Out /
 /// Logout button on the client and professional settings screens.
@@ -36,7 +37,7 @@ class SupportInfo extends StatelessWidget {
         children: [
           // Header: "Support" — primary blue, medium size.
           Text(
-            'Support',
+            tr(context, fr: 'Support', ar: 'الدعم'),
             textAlign: TextAlign.center,
             style: TextStyle(
               color: AppColors.primary,

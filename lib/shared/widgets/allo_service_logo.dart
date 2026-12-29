@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:allo_service_pro/shared/app_locale.dart';
 
 import '../../core/theme/app_colors.dart';
 
@@ -21,7 +22,9 @@ class AlloServiceLogo extends StatelessWidget {
         if (showTagline) ...[
           const SizedBox(height: 12),
           Text(
-            'Services professionnels en Tunisie',
+            tr(context,
+                fr: 'Services professionnels en Tunisie',
+                ar: 'خدمات مهنية في تونس'),
             textAlign: TextAlign.center,
             style: TextStyle(
               color: AppColors.textSecondary.withValues(alpha: .9),

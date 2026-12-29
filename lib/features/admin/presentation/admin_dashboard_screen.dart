@@ -4,11 +4,16 @@ import 'package:allo_service_pro/core/models/request_status.dart';
 import 'package:allo_service_pro/core/data/tunisian_locations.dart';
 import 'package:allo_service_pro/core/theme/app_colors.dart';
 import 'package:allo_service_pro/features/admin/application/admin_store.dart';
+import 'package:allo_service_pro/features/admin/presentation/category_management_screen.dart';
+import 'package:allo_service_pro/features/admin/presentation/detailed_statistics_screen.dart';
+import 'package:allo_service_pro/features/admin/presentation/uniform_management_screen.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:allo_service_pro/features/admin/domain/pending_pro_model.dart';
 import 'package:allo_service_pro/features/admin/domain/pro_badges.dart';
+import 'package:allo_service_pro/features/auth/application/supabase_auth_service.dart';
 import 'package:allo_service_pro/features/auth/application/user_store.dart';
 import 'package:allo_service_pro/features/chat/application/chat_store.dart';
+import 'package:allo_service_pro/features/chat/data/chat_settings_repository.dart';
 import 'package:allo_service_pro/features/notifications/application/notification_store.dart';
 import 'package:allo_service_pro/features/notifications/domain/notification_model.dart';
 import 'package:allo_service_pro/features/requests/application/request_store.dart';
@@ -20,6 +25,7 @@ import 'package:allo_service_pro/features/support/presentation/support_screen.da
 import 'package:allo_service_pro/shared/app_locale.dart';
 import 'package:allo_service_pro/shared/localization/app_localizations.dart';
 import 'package:allo_service_pro/shared/widgets/app_image.dart';
+import 'package:allo_service_pro/shared/widgets/document_image.dart';
 import 'package:allo_service_pro/shared/widgets/logout_tile.dart';
 
 /// ─────────────────────────────────────────────────────────────────────────────
@@ -39,10 +45,35 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
   final _searchController = TextEditingController();
+  bool _refreshing = false;
+
+  /// Reloads every dossier from the server. Silent in a local-only build.
+  Future<void> _refreshPros() async {
+    if (_refreshing || !SupabaseAuthService.isConfigured) return;
+    setState(() => _refreshing = true);
+    await RequestStore.hydrateForAdmin();
+    await ChatSettingsRepository.hydrate();
+    final synced = await AdminStore.hydrateAllProsForAdmin();
+    await AdminStore.hydrateModeration();
+    await SupportStore.hydrate();
+    if (!mounted) return;
+    setState(() => _refreshing = false);
+    if (synced == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(tr(context,
+            fr: 'Impossible de charger les professionnels. Réessayez.',
+            ar: 'تعذّر تحميل المحترفين. حاول مجددًا.')),
+        backgroundColor: AppColors.error,
+      ));
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _refreshPros();
+    });
     _tabController = TabController(length: 5, vsync: this);
     // Mounted guard: the listener fires on every keystroke (a delayed async
     // event source relative to dispose) — rebuilding a disposed screen
@@ -68,46 +99,55 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       appBar: AppBar(
         backgroundColor: AppColors.slate900,
         foregroundColor: Colors.white,
-        title: Text(
-            tr(context, fr: 'Panneau d\'administration', ar: 'لوحة الإدارة')),
+        title: Text(tr(context, fr: 'Administration', ar: 'لوحة الإدارة')),
+        actions: [
+          IconButton(
+            tooltip: tr(context, fr: 'Actualiser', ar: 'تحديث'),
+            onPressed: _refreshing ? null : _refreshPros,
+            icon: _refreshing
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.white),
+                  )
+                : const Icon(Icons.refresh_rounded),
+          ),
+        ],
       ),
       body: SafeArea(
-        child: Column(
-          children: [
-            // ── Scrollable header (search + KPI rows) ─────────────────────
-            // Flexible (loose fit): takes exactly its content height when
-            // space is plentiful, and gracefully shrinks + scrolls when the
-            // keyboard eats into the viewport — never a pixel overflow.
-            Flexible(
-              child: SingleChildScrollView(
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                physics: const ClampingScrollPhysics(),
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Column(
-                  children: [
-                    _buildSearchBar(),
-                    _buildKpiRows(),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            _buildTabBar(),
-            const SizedBox(height: 4),
-            Expanded(
-              child: TabBarView(
-                controller: _tabController,
+        // The figures scroll away with the list: they used to keep half of
+        // the screen, whatever the tab.
+        child: NestedScrollView(
+          headerSliverBuilder: (_, __) => [
+            SliverToBoxAdapter(
+              child: Column(
                 children: [
-                  _ProsTab(query: _searchController.text.trim()),
-                  _PendingTab(query: _searchController.text.trim()),
-                  const _TicketsTab(),
-                  _ClientsTab(query: _searchController.text.trim()),
-                  const _SettingsTab(),
+                  _buildSearchBar(),
+                  _buildKpiRows(),
+                  const SizedBox(height: 12),
                 ],
               ),
             ),
           ],
+          body: Column(
+            children: [
+              _buildTabBar(),
+              const SizedBox(height: 4),
+              Expanded(
+                child: TabBarView(
+                  controller: _tabController,
+                  children: [
+                    _ProsTab(query: _searchController.text.trim()),
+                    _PendingTab(query: _searchController.text.trim()),
+                    const _TicketsTab(),
+                    _ClientsTab(query: _searchController.text.trim()),
+                    const _SettingsTab(),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -121,9 +161,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         controller: _searchController,
         style: const TextStyle(color: Colors.white),
         decoration: InputDecoration(
-          hintText: tr(context,
-              fr: 'Rechercher par nom ou ID (PRO-… / client)',
-              ar: 'ابحث بالاسم أو المعرّف (PRO-… / كليان)'),
+          hintText:
+              tr(context, fr: 'Nom ou identifiant', ar: 'الاسم أو المعرّف'),
           hintStyle: const TextStyle(color: AppColors.slate400, fontSize: 13),
           prefixIcon:
               const Icon(Icons.search_rounded, color: AppColors.secondary),
@@ -196,7 +235,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                           Expanded(
                             child: _KpiCard(
                               label: tr(context,
-                                  fr: 'Commandes acceptées (total)',
+                                  fr: 'Commandes acceptées',
                                   ar: 'الطلبات المقبولة (الكل)'),
                               value: '${AdminStore.acceptedOrdersAllTime}',
                               icon: Icons.receipt_long_rounded,
@@ -207,8 +246,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                           const SizedBox(width: 8),
                           Expanded(
                             child: _KpiCard(
-                              label: tr(context,
-                                  fr: '💰 Cash revenue', ar: '💰 مداخيل الكاش'),
+                              label:
+                                  tr(context, fr: 'Recettes', ar: 'المداخيل'),
                               value: '${AdminStore.cashRevenueTnd} DT',
                               icon: Icons.savings_rounded,
                               color: const Color(0xFFB8860B),
@@ -303,7 +342,7 @@ class _KpiCard extends StatelessWidget {
           )),
           Text(
             label,
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: AppColors.slate400, fontSize: 10.5),
           ),
@@ -359,11 +398,18 @@ class _ProManageCard extends StatelessWidget {
         .showSnackBar(SnackBar(content: Text(tr(context, fr: fr, ar: ar))));
   }
 
+  static String _dateLabel(int ms) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    return '${d.day.toString().padLeft(2, '0')}/'
+        '${d.month.toString().padLeft(2, '0')}/${d.year}';
+  }
+
   /// Shows a dialog to activate a subscription for the selected professional.
   /// Reads the current `paid_until` status and allows the admin to pick a
   /// new expiration date (default: 30 days from now), then calls
   /// `admin_set_subscription` RPC.
-  Future<void> _showSubscriptionDialog(BuildContext context, String proId) async {
+  Future<void> _showSubscriptionDialog(
+      BuildContext context, String proId) async {
     // Get current pro data to show status
     final pro = AdminStore.pendingPros.value.firstWhere(
       (p) => p.id == proId,
@@ -381,23 +427,29 @@ class _ProManageCard extends StatelessWidget {
       ),
     );
 
-    // Default date: 30 days from now
-    DateTime? initialDate = pro.paidUntilMs != null
-        ? DateTime.fromMillisecondsSinceEpoch(pro.paidUntilMs!)
+    // The calendar refuses a start in the past: an expired subscription
+    // starts over at 30 days, like a new one.
+    final end = DateTime.fromMillisecondsSinceEpoch(pro.paidUntilMs ?? 0);
+    final initialDate = end.isAfter(DateTime.now())
+        ? end
         : DateTime.now().add(const Duration(days: 30));
 
     await showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: AppColors.slate900,
-        title: Text(tr(context, fr: 'Gérer l\'abonnement', ar: 'إدارة الاشتراك')),
+        title: Text(
+            tr(context, fr: 'Gérer l\'abonnement', ar: 'إدارة الاشتراك'),
+            style: const TextStyle(color: Colors.white)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             // Show current status
             if (pro.paidUntilMs != null)
               Text(
-                'Actif jusqu\'au ${DateTime.fromMillisecondsSinceEpoch(pro.paidUntilMs!).day.toString()}',
+                tr(context,
+                    fr: 'Actif jusqu\'au ${_dateLabel(pro.paidUntilMs!)}',
+                    ar: 'نشط حتى ${_dateLabel(pro.paidUntilMs!)}'),
                 style: const TextStyle(color: AppColors.success, fontSize: 12),
               ),
             const SizedBox(height: 12),
@@ -409,29 +461,25 @@ class _ProManageCard extends StatelessWidget {
                   initialDate: initialDate,
                   firstDate: DateTime.now(),
                   lastDate: DateTime.now().add(const Duration(days: 365)),
-                  locale: const Locale('ar', 'TN'),
                 );
-                if (pickedDate != null && pickedDate != initialDate) {
-                  // Call the RPC to set the subscription
-                  if (!context.mounted) return;
-                  try {
-                    await Supabase.instance.client.rpc('admin_set_subscription', params: {
-                      'p_pro_id': proId,
-                      'p_paid_until': pickedDate.toUtc().toIso8601String(),
-                    });
-                    // Refresh the admin store state
-                    AdminStore.syncSessionStoresForCurrentUser();
-                    if (!context.mounted) return;
-                    Navigator.of(dialogContext).pop();
-                    _snack(context, 'Abonnement activé', 'تم تفعيل الاشتراك');
-                  } catch (e) {
-                    if (!context.mounted) return;
-                    _snack(context, 'Erreur', 'Une erreur est survenue: $e');
-                  }
+                if (pickedDate == null) return;
+                // Valid through the END of the chosen day.
+                final ok = await AdminStore.setSubscriptionUntil(
+                  proId,
+                  DateTime(pickedDate.year, pickedDate.month, pickedDate.day,
+                      23, 59, 59),
+                );
+                if (!context.mounted) return;
+                if (!ok) {
+                  _snack(context, 'Échec : abonnement non modifié. Réessayez.',
+                      'فشل: لم يتغيّر الاشتراك. حاول مجددًا.');
+                  return;
                 }
+                if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+                _snack(context, 'Abonnement activé', 'تم تفعيل الاشتراك');
               },
               child: Text(
-                tr(context, fr: 'Activer pour 30 jours', ar: 'تحديد التاريخ'),
+                tr(context, fr: 'Choisir la date de fin', ar: 'تحديد التاريخ'),
               ),
             ),
           ],
@@ -521,8 +569,12 @@ class _ProManageCard extends StatelessWidget {
   // ── build ────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
-    final proId = pro.proCode ?? pro.id;
-    final orders = RequestStore.forProfessional(proId);
+    final uid = (pro.authUid ?? '').trim();
+    final orders = uid.isEmpty
+        ? RequestStore.forProfessional(pro.proCode ?? pro.id)
+        : RequestStore.requests.value
+            .where((r) => r.professionalAuthUid == uid)
+            .toList();
     const live = [
       RequestStatus.accepted,
       RequestStatus.enRoute,
@@ -598,7 +650,8 @@ class _ProManageCard extends StatelessWidget {
                 icon: const Icon(Icons.badge_rounded, color: AppColors.primary),
               ),
               IconButton(
-                tooltip: tr(context, fr: 'Gérer l\'abonnement', ar: 'إدارة الاشتراك'),
+                tooltip: tr(context,
+                    fr: 'Gérer l\'abonnement', ar: 'إدارة الاشتراك'),
                 onPressed: () => _showSubscriptionDialog(context, pro.id),
                 icon: const Icon(Icons.card_membership, color: Colors.blue),
               ),
@@ -641,8 +694,10 @@ class _ProManageCard extends StatelessWidget {
               children: [
                 if (!pro.isPaid)
                   _Chip(
-                    label: tr(context,
-                        fr: 'Abonnement Expiré', ar: 'منتهي الاشتراك'),
+                    label: pro.paidUntilMs == null
+                        ? tr(context, fr: 'Sans abonnement', ar: 'بدون اشتراك')
+                        : tr(context,
+                            fr: 'Abonnement expiré', ar: 'منتهي الاشتراك'),
                     color: AppColors.warning,
                   ),
                 if (pro.tokens <= 0)
@@ -665,15 +720,20 @@ class _ProManageCard extends StatelessWidget {
                 FilterChip(
                   label: Text(ProBadges.label(context, b)),
                   selected: pro.badges.contains(b),
-                  onSelected: (_) {
-                    if (pro.badges.contains(b)) {
-                      AdminStore.removeBadge(pro.id, b);
-                      _snack(context, 'Badge retiré à ${pro.name}',
-                          'تم إزالة شارة ${pro.name}');
-                    } else {
-                      AdminStore.addBadge(pro.id, b);
+                  onSelected: (on) async {
+                    final ok = on
+                        ? await AdminStore.addBadge(pro.id, b)
+                        : await AdminStore.removeBadge(pro.id, b);
+                    if (!context.mounted) return;
+                    if (!ok) {
+                      _snack(context, 'Badge non modifié. Réessayez.',
+                          'لم تتغيّر الشارة. حاول مجددًا.');
+                    } else if (on) {
                       _snack(context, 'Badge ajouté à ${pro.name}',
                           'تمت إضافة شارة ${pro.name}');
+                    } else {
+                      _snack(context, 'Badge retiré à ${pro.name}',
+                          'تم إزالة شارة ${pro.name}');
                     }
                   },
                   selectedColor: AppColors.secondary,
@@ -702,8 +762,15 @@ class _ProManageCard extends StatelessWidget {
                     // the admin's global session store is never touched.
                     // AWAITED (Qodo): the store mutation is async — wait for
                     // the registry write to settle before reporting success.
-                    await AdminStore.grantSubscription(pro.id);
+                    final ok = await AdminStore.grantSubscription(pro.id);
                     if (!context.mounted) return;
+                    if (!ok) {
+                      _snack(
+                          context,
+                          'Échec : abonnement non activé. Réessayez.',
+                          'فشل تفعيل الاشتراك. حاول مجددًا.');
+                      return;
+                    }
                     _snack(
                         context,
                         'Abonnement activé (+15 DT) pour ${pro.name}',
@@ -727,8 +794,16 @@ class _ProManageCard extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                   child: ElevatedButton.icon(
-                onPressed: () {
-                  AdminStore.revokeSubscription(pro.id);
+                onPressed: () async {
+                  final ok = await AdminStore.revokeSubscription(pro.id);
+                  if (!context.mounted) return;
+                  if (!ok) {
+                    _snack(
+                        context,
+                        'Échec : abonnement non modifié. Réessayez.',
+                        'فشل: لم يتغيّر الاشتراك. حاول مجددًا.');
+                    return;
+                  }
                   _snack(context, 'Abonnement expiré pour ${pro.name}',
                       'تم إنهاء اشتراك ${pro.name}');
                 },
@@ -758,8 +833,12 @@ class _ProManageCard extends StatelessWidget {
                           // Suspends + notifies the pro ("تم تجميد حسابك").
                           // AWAITED (Qodo): wait for the registry write to
                           // settle before reporting success.
-                          await AdminStore.suspendPro(pro.id);
+                          final ok = await AdminStore.suspendPro(pro.id);
                           if (!context.mounted) return;
+                          if (!ok) {
+                            _showActionFailed(context);
+                            return;
+                          }
                           _snack(context, 'Compte de ${pro.name} suspendu',
                               'تم تجميد حساب ${pro.name}');
                         },
@@ -782,8 +861,12 @@ class _ProManageCard extends StatelessWidget {
                           // Re-activates + notifies ("تم إعادة تفعيل حسابك").
                           // AWAITED (Qodo): wait for the registry write to
                           // settle before reporting success.
-                          await AdminStore.reactivatePro(pro.id);
+                          final ok = await AdminStore.reactivatePro(pro.id);
                           if (!context.mounted) return;
+                          if (!ok) {
+                            _showActionFailed(context);
+                            return;
+                          }
                           _snack(context, 'Compte de ${pro.name} réactivé',
                               'تم إعادة تفعيل حساب ${pro.name}');
                         },
@@ -1029,40 +1112,6 @@ class _PendingCardState extends State<_PendingCard> {
             },
           ),
           const SizedBox(height: 10),
-// @@THREAD@@
-          // ── Two-way verification thread (latest 3) ──
-          if (pro.adminMessages.isNotEmpty) ...[
-            for (final m in pro.adminMessages.reversed.take(3))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      m.startsWith('AlloService|')
-                          ? Icons.verified_user_rounded
-                          : Icons.person_rounded,
-                      size: 14,
-                      color: m.startsWith('AlloService|')
-                          ? AppColors.success
-                          : AppColors.textSecondary,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        m.split('|').length > 1 ? m.split('|')[1] : m,
-                        style: const TextStyle(
-                            fontSize: 12, color: AppColors.slate800),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            const SizedBox(height: 6),
-          ],
-          _ReplyField(proId: pro.id),
-          const SizedBox(height: 10),
-
           // ── One-tap approval (auto-grants 'cin') — GATED (CodeRabbit) ──
           // Disabled until every submitted proof image has been OPENED full
           // size: an approval without inspecting the payload is impossible.
@@ -1131,10 +1180,76 @@ class _PendingCardState extends State<_PendingCard> {
               ),
             ),
           ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () => _reject(context, pro),
+              icon: const Icon(Icons.cancel_outlined),
+              label: Text(tr(context, fr: 'Refuser', ar: 'رفض')),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.error,
+                side: const BorderSide(color: AppColors.error),
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
+}
+
+/// Asks why, then refuses: the professional reads the reason and can send a
+/// new proof.
+Future<void> _reject(BuildContext context, PendingProModel pro) async {
+  final controller = TextEditingController();
+  final reason = await showDialog<String>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      scrollable: true,
+      title: Text(
+          tr(context, fr: 'Refuser ${pro.name} ?', ar: 'رفض ${pro.name}؟')),
+      content: TextField(
+        controller: controller,
+        autofocus: true,
+        maxLines: 3,
+        maxLength: 300,
+        decoration: InputDecoration(
+          hintText: tr(context,
+              fr: 'Motif (ex : photo illisible)',
+              ar: 'السبب (مثال: الصورة غير واضحة)'),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: Text(tr(context, fr: 'Annuler', ar: 'إلغاء')),
+        ),
+        // Without a reason the professional cannot correct anything.
+        ValueListenableBuilder(
+          valueListenable: controller,
+          builder: (_, value, __) => TextButton(
+            onPressed: value.text.trim().isEmpty
+                ? null
+                : () => Navigator.pop(dialogContext, value.text.trim()),
+            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+            child: Text(tr(context, fr: 'Refuser', ar: 'رفض')),
+          ),
+        ),
+      ],
+    ),
+  );
+  if (reason == null) return;
+  final ok = await AdminStore.rejectPro(pro.id, reason: reason);
+  if (!context.mounted) return;
+  if (!ok) {
+    _showActionFailed(context);
+    return;
+  }
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    content:
+        Text(tr(context, fr: '${pro.name} refusé', ar: 'تم رفض ${pro.name}')),
+  ));
 }
 
 /// The COMPLETE verification dossier of a pending pro (CodeRabbit): document
@@ -1200,7 +1315,7 @@ class _PendingDossier extends StatelessWidget {
                         width: double.infinity,
                         child: InteractiveViewer(
                           maxScale: 4,
-                          child: AppImage(
+                          child: DocumentImage(
                             path,
                             fit: BoxFit.contain,
                             errorIcon: Icons.broken_image_rounded,
@@ -1395,7 +1510,7 @@ class _PendingDossier extends StatelessWidget {
                     child: SizedBox(
                       width: 72,
                       height: 72,
-                      child: AppImage(pro.galleryPhotos[i]),
+                      child: DocumentImage(pro.galleryPhotos[i]),
                     ),
                   ),
                 ),
@@ -1500,54 +1615,6 @@ class _DetailRow extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// Admin → pro message composer (sender: AlloService).
-class _ReplyField extends StatefulWidget {
-  const _ReplyField({required this.proId});
-  final String proId;
-
-  @override
-  State<_ReplyField> createState() => _ReplyFieldState();
-}
-
-class _ReplyFieldState extends State<_ReplyField> {
-  final _controller = TextEditingController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: TextField(
-            controller: _controller,
-            style: const TextStyle(fontSize: 13),
-            decoration: InputDecoration(
-              isDense: true,
-              hintText: tr(context,
-                  fr: 'Message AlloService (ex: photo illisible…)',
-                  ar: 'رسالة AlloService (مثال: الصورة غير واضحة…)'),
-              border:
-                  OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-          ),
-        ),
-        IconButton(
-          onPressed: () {
-            AdminStore.sendVerificationMessage(widget.proId, _controller.text);
-            _controller.clear();
-          },
-          icon: const Icon(Icons.send_rounded, color: AppColors.primary),
-        ),
-      ],
     );
   }
 }
@@ -1707,8 +1774,13 @@ class _TicketsTab extends StatelessWidget {
                           child: TextButton.icon(
                         onPressed: t.status == 'resolved'
                             ? null
-                            : () {
-                                SupportStore.resolve(t.id);
+                            : () async {
+                                final ok = await SupportStore.resolve(t.id);
+                                if (!context.mounted) return;
+                                if (!ok) {
+                                  _showActionFailed(context);
+                                  return;
+                                }
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
                                     content: Text(tr(context,
@@ -1732,6 +1804,15 @@ class _TicketsTab extends StatelessWidget {
       },
     );
   }
+}
+
+void _showActionFailed(BuildContext context) {
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    content: Text(tr(context,
+        fr: 'Échec. Vérifiez votre connexion et réessayez.',
+        ar: 'فشلت العملية. تحقق من الاتصال وحاول مجددًا.')),
+    backgroundColor: AppColors.error,
+  ));
 }
 
 class _TicketReplySheet extends StatefulWidget {
@@ -1817,12 +1898,12 @@ class _TicketReplySheetState extends State<_TicketReplySheet> {
                 ),
               ),
               IconButton(
-                onPressed: () {
+                onPressed: () async {
                   final text = _controller.text.trim();
                   if (text.isEmpty) {
                     return; // reject blank/whitespace-only replies
                   }
-                  SupportStore.addMessage(
+                  final ok = await SupportStore.addMessage(
                     widget.ticket.id,
                     ChatMsg(
                       text: text,
@@ -1830,7 +1911,13 @@ class _TicketReplySheetState extends State<_TicketReplySheet> {
                       time: 'admin',
                     ),
                   );
+                  if (!context.mounted) return;
+                  if (!ok) {
+                    _showActionFailed(context);
+                    return;
+                  }
                   _controller.clear();
+                  setState(() {});
                 },
                 icon: const Icon(Icons.send_rounded, color: AppColors.success),
               ),
@@ -1890,7 +1977,9 @@ class _ClientCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = suspendedIds.contains(client.id);
-    final orders = RequestStore.forCustomer(client.name).length;
+    final orders = RequestStore.requests.value
+        .where((r) => r.customerId == client.id)
+        .length;
     void snap(String fr, String ar) => ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(tr(context, fr: fr, ar: ar))));
 
@@ -1948,8 +2037,13 @@ class _ClientCard extends StatelessWidget {
                 child: ElevatedButton.icon(
                   onPressed: s
                       ? null
-                      : () {
-                          AdminStore.suspendClient(client.id);
+                      : () async {
+                          final ok = await AdminStore.suspendClient(client.id);
+                          if (!context.mounted) return;
+                          if (!ok) {
+                            _showActionFailed(context);
+                            return;
+                          }
                           snap('Client suspendu: ${client.name}',
                               'تم تجميد حساب ${client.name}');
                         },
@@ -1968,8 +2062,14 @@ class _ClientCard extends StatelessWidget {
                 child: ElevatedButton.icon(
                   onPressed: !s
                       ? null
-                      : () {
-                          AdminStore.reactivateClient(client.id);
+                      : () async {
+                          final ok =
+                              await AdminStore.reactivateClient(client.id);
+                          if (!context.mounted) return;
+                          if (!ok) {
+                            _showActionFailed(context);
+                            return;
+                          }
                           snap('Client réactivé: ${client.name}',
                               'تم إعادة تفعيل ${client.name}');
                         },
@@ -2009,7 +2109,7 @@ class _SettingsTabState extends State<_SettingsTab> {
     super.dispose();
   }
 
-     Future<void> _sendBroadcast() async {
+  Future<void> _sendBroadcast() async {
     final text = _broadcastController.text.trim();
     if (text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -2021,7 +2121,7 @@ class _SettingsTabState extends State<_SettingsTab> {
 
     try {
       // 1. Send actual push notification via Supabase Edge Function
-      await Supabase.instance.client.functions.invoke(
+      final response = await Supabase.instance.client.functions.invoke(
         'broadcast-notification',
         body: {
           'title': '📣 AlloService',
@@ -2030,11 +2130,25 @@ class _SettingsTabState extends State<_SettingsTab> {
         },
       );
 
+      // OneSignal answers with an `id` only when something was really sent.
+      final data = response.data;
+      if (data is! Map || '${data['id'] ?? ''}'.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tr(context,
+              fr: 'Notification non envoyée (aucun destinataire ou service refusé).',
+              ar: 'لم يُرسل الإشعار (لا يوجد مستلمون أو رُفض الطلب).')),
+          backgroundColor: AppColors.error,
+        ));
+        return;
+      }
+
       // 2. Also save to local NotificationStore for in-app history
       final targetRole = _broadcastTarget == 'pros' ? 'professional' : 'client';
       NotificationStore.add(NotificationModel(
         id: '${DateTime.now().millisecondsSinceEpoch}_broadcast',
-        title: '📣 AlloService', // N7ina el tr hna 5ater nafs el kelma f el 2 langues
+        title:
+            '📣 AlloService', // N7ina el tr hna 5ater nafs el kelma f el 2 langues
         message: text,
         type: 'system',
         recipientId: 'all',
@@ -2143,24 +2257,64 @@ class _SettingsTabState extends State<_SettingsTab> {
         const SizedBox(height: 12),
         _Card(
           title: tr(context,
-              fr: '⏱ Fermeture auto des chats', ar: '⏱ إغلاق المحادثات'),
-          body: Row(
-            children: [48, 60, 72].map((h) {
-              return Padding(
-                padding: const EdgeInsetsDirectional.only(end: 8),
-                child: ChoiceChip(
-                  label: Text('${h}h'),
-                  selected: ChatStore.expiryHours == h,
-                  onSelected: (_) =>
-                      setState(() => ChatStore.setExpiryHours(h)),
-                  selectedColor: AppColors.primary,
-                  labelStyle: TextStyle(
-                      color: ChatStore.expiryHours == h
-                          ? Colors.white
-                          : AppColors.slate400),
+              fr: 'Fermeture du chat après le rendez-vous',
+              ar: 'إغلاق المحادثة بعد الموعد'),
+          body: Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final days in const [2, 3, 4, 7])
+                ChoiceChip(
+                  label: Text(tr(context, fr: '$days jours', ar: '$days أيام')),
+                  showCheckmark: false,
+                  selected: ChatStore.expiryHours == days * 24,
+                  onSelected: (_) async {
+                    final ok = await ChatSettingsRepository.save(days * 24);
+                    if (!context.mounted) return;
+                    setState(() {});
+                    if (!ok) _showActionFailed(context);
+                  },
                 ),
-              );
-            }).toList(),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        _Card(
+          title: tr(context, fr: 'Gestion', ar: 'التسيير'),
+          body: Column(
+            children: [
+              for (final (icon, fr, ar, page)
+                  in <(IconData, String, String, Widget)>[
+                (
+                  Icons.bar_chart_rounded,
+                  'Statistiques',
+                  'الإحصائيات',
+                  const DetailedStatisticsScreen()
+                ),
+                (
+                  Icons.category_rounded,
+                  'Catégories et services',
+                  'الفئات والخدمات',
+                  const CategoryManagementScreen()
+                ),
+                (
+                  Icons.checkroom_rounded,
+                  'Uniformes',
+                  'الأزياء الموحّدة',
+                  const UniformManagementScreen()
+                ),
+              ])
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(icon, color: AppColors.secondary),
+                  title: Text(tr(context, fr: fr, ar: ar),
+                      style: const TextStyle(color: Colors.white)),
+                  trailing: const Icon(Icons.chevron_right_rounded,
+                      color: AppColors.slate400),
+                  onTap: () => Navigator.push(
+                      context, MaterialPageRoute(builder: (_) => page)),
+                ),
+            ],
           ),
         ),
         const SizedBox(height: 20),
@@ -2185,23 +2339,23 @@ class _Card extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.slate800,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: const TextStyle(
-                color: Colors.white, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 8),
-          body,
-        ],
+    return Material(
+      color: AppColors.slate800,
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                  color: Colors.white, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 8),
+            body,
+          ],
+        ),
       ),
     );
   }

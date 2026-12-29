@@ -39,26 +39,28 @@ class BannerCard extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  tr(
-                    context,
-                    fr: "Besoin d'un\nprofessionnel ?",
-                    ar: "تحتاج\nمحترف؟",
-                  ),
-                  softWrap: true,
-                  maxLines: 2,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 26,
-                    fontWeight: FontWeight.w700,
-                    height: 1.15,
+                // Shrinks on narrow phones instead of losing letters.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    tr(
+                      context,
+                      fr: "Besoin d'un\nprofessionnel ?",
+                      ar: "تحتاج\nمحترف؟",
+                    ),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 26,
+                      fontWeight: FontWeight.w700,
+                      height: 1.2,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
                 Text(
                   tr(
                     context,
-                    fr: "Réservez rapidement un professionnel près de chez vous.",
+                    fr: "Réservez en quelques minutes.",
                     ar: "احجز محترف بسرعة قريب منك.",
                   ),
                   softWrap: true,
@@ -77,7 +79,8 @@ class BannerCard extends StatelessWidget {
                     onPressed: () => showAllCategoriesSheet(context),
                     style: ElevatedButton.styleFrom(
                       elevation: 0,
-                      backgroundColor: AppColors.warning, // orange accent
+                      backgroundColor: AppColors.secondary,
+                      minimumSize: const Size(140, 46),
                       foregroundColor: Colors.white,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),

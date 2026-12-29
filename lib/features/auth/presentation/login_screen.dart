@@ -17,6 +17,7 @@ import '../data/profile_repository.dart';
 import '../../requests/application/request_store.dart';
 import 'language_screen.dart';
 import 'otp_screen.dart';
+import 'reset_password_screen.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -37,11 +38,12 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _login() async {
     if (_busy) return;
-    _busy = true;
+    setState(() => _busy = true);
     try {
       await _loginInner();
     } finally {
       _busy = false;
+      if (mounted) setState(() {});
     }
   }
 
@@ -51,7 +53,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (email.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Veuillez remplir tous les champs.')),
+        SnackBar(
+            content: Text(AppLocalizations.translate(context,
+                fr: 'Veuillez remplir tous les champs.',
+                ar: 'يرجى ملء جميع الحقول.'))),
       );
       return;
     }
@@ -122,7 +127,10 @@ class _LoginScreenState extends State<LoginScreen> {
     // the local credential registry.
     if (pass.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Veuillez remplir tous les champs.')),
+        SnackBar(
+            content: Text(AppLocalizations.translate(context,
+                fr: 'Veuillez remplir tous les champs.',
+                ar: 'يرجى ملء جميع الحقول.'))),
       );
       return;
     }
@@ -160,8 +168,10 @@ class _LoginScreenState extends State<LoginScreen> {
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('Adresse e-mail ou mot de passe incorrect.')),
+        SnackBar(
+            content: Text(AppLocalizations.translate(context,
+                fr: 'Adresse e-mail ou mot de passe incorrect.',
+                ar: 'البريد الإلكتروني أو كلمة المرور غير صحيحة.'))),
       );
       return;
     }
@@ -392,7 +402,11 @@ class _LoginScreenState extends State<LoginScreen> {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => OtpScreen(email: email, createUserOnSend: false),
+        builder: (_) => OtpScreen(
+          email: email,
+          createUserOnSend: false,
+          codeAlreadySent: true,
+        ),
       ),
     );
   }
@@ -410,7 +424,6 @@ class _LoginScreenState extends State<LoginScreen> {
       resizeToAvoidBottomInset: true,
       backgroundColor: Colors.white,
       appBar: AppBar(
-        backgroundColor: Colors.transparent,
         elevation: 0,
       ),
       body: SafeArea(
@@ -423,7 +436,8 @@ class _LoginScreenState extends State<LoginScreen> {
               minHeight: MediaQuery.of(context).size.height -
                   MediaQuery.of(context).padding.top -
                   kToolbarHeight -
-                  MediaQuery.of(context).padding.bottom,
+                  MediaQuery.of(context).padding.bottom -
+                  48, // the scroll view's own padding
             ),
             child: IntrinsicHeight(
               child: Column(
@@ -486,27 +500,16 @@ class _LoginScreenState extends State<LoginScreen> {
                     alignment: Alignment.centerRight,
                     child: TextButton(
                       onPressed: () {
-                        final email = _emailCtrl.text.trim();
-                        showDialog<void>(
-                          context: context,
-                          builder: (dialogContext) => AlertDialog(
-                            title: const Text('Reinitialiser le mot de passe'),
-                            content: Text(
-                              email.isEmpty
-                                  ? 'Saisissez votre adresse e-mail puis reessayez.'
-                                  : 'Le lien de reinitialisation sera envoye a $email.',
-                            ),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.pop(dialogContext),
-                                child: const Text('OK'),
-                              ),
-                            ],
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => ResetPasswordScreen(
+                                initialEmail: _emailCtrl.text.trim()),
                           ),
                         );
                       },
                       child: Text(AppLocalizations.translate(context,
-                          fr: 'Mot de passe oublie ?',
+                          fr: 'Mot de passe oublié ?',
                           ar: 'نسيت كلمة المرور؟')),
                     ),
                   ),
@@ -515,9 +518,16 @@ class _LoginScreenState extends State<LoginScreen> {
                     width: double.infinity,
                     height: 56,
                     child: ElevatedButton(
-                      onPressed: _login,
-                      child: Text(AppLocalizations.translate(context,
-                          fr: 'Se connecter', ar: 'تسجيل الدخول')),
+                      onPressed: _busy ? null : _login,
+                      child: _busy
+                          ? const SizedBox(
+                              width: 24,
+                              height: 24,
+                              child:
+                                  CircularProgressIndicator(strokeWidth: 2.5),
+                            )
+                          : Text(AppLocalizations.translate(context,
+                              fr: 'Se connecter', ar: 'تسجيل الدخول')),
                     ),
                   ),
                   const SizedBox(height: 24),
@@ -540,7 +550,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             );
                           },
                           child: Text(AppLocalizations.translate(context,
-                              fr: 'Creer un compte', ar: 'إنشاء حساب')),
+                              fr: 'Créer un compte', ar: 'إنشاء حساب')),
                         ),
                       ],
                     ),

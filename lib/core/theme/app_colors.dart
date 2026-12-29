@@ -21,6 +21,9 @@ class AppColors {
   static const Color primarySurface = Color(0xFFEFF6FF);
   static const Color secondarySurface = Color(0xFFFFF7ED);
 
+  /// Hairline around white cards and fields on [background].
+  static const Color border = Color(0xFFE2E8F0);
+
   // ─── Dark slate surfaces (dark screens) ──────────────────────────────
   static const Color slate900 = Color(0xFF0F172A);
   static const Color slate800 = Color(0xFF1E293B);

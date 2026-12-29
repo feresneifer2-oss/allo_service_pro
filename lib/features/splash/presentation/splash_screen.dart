@@ -1,3 +1,4 @@
+import 'package:allo_service_pro/features/auth/presentation/language_screen.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:allo_service_pro/core/navigation/client_shell.dart';
@@ -57,6 +58,19 @@ class _SplashScreenState extends State<SplashScreen>
         // showing the code again.
         roleKey = await _restoreRemoteSession();
         if (!mounted) return;
+        // Signed in, but the app was closed before "client or professional"
+        // was answered: ask again instead of requesting a new sign-in.
+        final restored = UserStore.user.value;
+        if (roleKey == null &&
+            SupabaseAuthService.currentUserId != null &&
+            restored != null &&
+            restored.role == null) {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => const LanguageScreen()),
+          );
+          return;
+        }
       }
 
       Widget destination = const WelcomeScreen();

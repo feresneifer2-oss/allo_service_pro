@@ -12,6 +12,7 @@ import 'package:allo_service_pro/features/chat/data/chat_media_service.dart';
 import 'package:allo_service_pro/features/chat/models/chat_message.dart';
 import 'package:allo_service_pro/features/chat/models/chat_session.dart';
 import 'package:allo_service_pro/features/chat/presentation/widgets/media_bubbles.dart';
+import 'package:allo_service_pro/features/chat/presentation/widgets/chat_closed_notice.dart';
 import 'package:allo_service_pro/features/chat/presentation/widgets/voice_note_player.dart';
 import 'package:allo_service_pro/features/requests/application/request_store.dart';
 import 'package:allo_service_pro/shared/app_locale.dart';
@@ -86,6 +87,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     VoiceNotePlayer.warmUp();
+    unawaited(ChatStore.hydrate(widget.requestId));
     // Housekeeping: drop media files orphaned by older conversations.
     ChatMediaService.cleanupOrphans();
     // Live minute-tick so the "closes in Xh Ym" banner stays accurate even
@@ -371,16 +373,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: const Icon(Icons.photo_library_rounded,
-                  color: AppColors.primary),
-              title: Text(tr(sheetCtx, fr: 'Galerie', ar: 'المعرض')),
-              onTap: () => Navigator.pop(sheetCtx, false),
-            ),
-            ListTile(
               leading: const Icon(Icons.photo_camera_rounded,
                   color: AppColors.primary),
               title: Text(tr(sheetCtx, fr: 'Caméra', ar: 'الكاميرا')),
               onTap: () => Navigator.pop(sheetCtx, true),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_rounded,
+                  color: AppColors.primary),
+              title: Text(tr(sheetCtx, fr: 'Galerie', ar: 'المعرض')),
+              onTap: () => Navigator.pop(sheetCtx, false),
             ),
           ],
         ),
@@ -477,7 +479,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(tr(context, fr: 'Chat', ar: 'محادثة'),
+            Text(
+                (_viewerIsCustomer
+                            ? request.professionalName
+                            : request.customerName)
+                        .trim()
+                        .isEmpty
+                    ? tr(context, fr: 'Chat', ar: 'محادثة')
+                    : (_viewerIsCustomer
+                        ? request.professionalName
+                        : request.customerName),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 18)),
             if (header.isNotEmpty)
               Text(header,
@@ -496,6 +509,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 return const SizedBox.shrink();
               }
               final hours = session.hoursUntilAutoClose;
+              // Only worth a banner on the last day.
+              if (hours >= 24) return const SizedBox.shrink();
               final minutes = session.minutesUntilAutoClose;
               final countdown = hours >= 1
                   ? tr(context,
@@ -526,22 +541,23 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               physics: const AlwaysScrollableScrollPhysics(),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: const EdgeInsets.all(16),
+              // Newest at the bottom and always in view.
+              reverse: true,
               itemCount: msgs.length,
               itemBuilder: (_, i) {
-                final m = msgs[i];
+                final m = msgs[msgs.length - 1 - i];
                 final isMe = m.isCustomer == _viewerIsCustomer;
                 if (m.hasMedia) {
-                  return Align(
-                    alignment:
-                        isMe ? Alignment.centerRight : Alignment.centerLeft,
+                  return _MessageSlot(
+                    message: m,
+                    isMine: isMe,
                     child: ChatMediaBubble(message: m, isMine: isMe),
                   );
                 }
-                return Align(
-                  alignment:
-                      isMe ? Alignment.centerRight : Alignment.centerLeft,
+                return _MessageSlot(
+                  message: m,
+                  isMine: isMe,
                   child: Container(
-                    margin: const EdgeInsets.only(bottom: 8),
                     padding: const EdgeInsets.symmetric(
                         horizontal: 14, vertical: 10),
                     constraints: BoxConstraints(
@@ -560,149 +576,192 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               },
             ),
           ),
-          if (!RequestStore.isChatAllowed(widget.requestId)) ...[
-            Container(
-              width: double.infinity,
-              color: Colors.white,
-              padding: const EdgeInsets.all(14),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(Icons.lock_rounded, color: AppColors.error),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      tr(context,
-                          fr: "Cette conversation s'est fermée automatiquement après 4 jours.",
-                          ar: 'هذه المحادثة مغلقة تلقائياً بعد مرور 4 أيام'),
-                      style: const TextStyle(color: AppColors.textSecondary),
-                    ),
+          Container(
+            padding: const EdgeInsets.all(12),
+            color: Colors.white,
+            child: _isRecording
+                ? Row(
+                    children: [
+                      const Icon(Icons.radio_button_checked_rounded,
+                          color: AppColors.error, size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '$_recSeconds s',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _cancelRecording,
+                        child: Text(tr(context, fr: 'Annuler', ar: 'إلغاء')),
+                      ),
+                      const SizedBox(width: 6),
+                      InkWell(
+                        onTap: _sendVoice,
+                        customBorder: const CircleBorder(),
+                        child: const CircleAvatar(
+                          radius: 22,
+                          backgroundColor: AppColors.secondary,
+                          child: Icon(Icons.send_rounded,
+                              size: 20, color: Colors.white),
+                        ),
+                      ),
+                    ],
+                  )
+                : Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _controller,
+                          minLines: 1,
+                          maxLines: 4,
+                          textInputAction: TextInputAction.send,
+                          onSubmitted: (_) =>
+                              _send(isCustomer: _viewerIsCustomer),
+                          decoration: InputDecoration(
+                            hintText:
+                                tr(context, fr: 'Message', ar: 'رسالتك...'),
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(24)),
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 10),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      InkWell(
+                        onTap: _attachPhoto,
+                        customBorder: const CircleBorder(),
+                        child: const CircleAvatar(
+                          radius: 19,
+                          backgroundColor: AppColors.primarySurface,
+                          child: Icon(Icons.add_photo_alternate_outlined,
+                              size: 20, color: AppColors.primary),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      InkWell(
+                        onTap: _sendLocation,
+                        customBorder: const CircleBorder(),
+                        child: const CircleAvatar(
+                          radius: 19,
+                          backgroundColor: AppColors.primarySurface,
+                          child: Icon(Icons.location_on_rounded,
+                              size: 20, color: AppColors.secondary),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      InkWell(
+                        onTap: _startRecording,
+                        customBorder: const CircleBorder(),
+                        child: const CircleAvatar(
+                          radius: 19,
+                          backgroundColor: AppColors.primarySurface,
+                          child: Icon(Icons.mic_none_rounded,
+                              size: 20, color: AppColors.secondary),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      InkWell(
+                        onTap: () => _send(isCustomer: _viewerIsCustomer),
+                        customBorder: const CircleBorder(),
+                        child: const CircleAvatar(
+                          radius: 22,
+                          backgroundColor: AppColors.primary,
+                          child: Icon(Icons.send_rounded,
+                              size: 20, color: Colors.white),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ),
-          ] else
-            Container(
-              padding: const EdgeInsets.all(12),
-              color: Colors.white,
-              child: _isRecording
-                  ? Row(
-                      children: [
-                        const Icon(Icons.radio_button_checked_rounded,
-                            color: AppColors.error, size: 20),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            '$_recSeconds s',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary),
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: _cancelRecording,
-                          child: Text(tr(context, fr: 'Annuler', ar: 'إلغاء')),
-                        ),
-                        const SizedBox(width: 6),
-                        InkWell(
-                          onTap: _sendVoice,
-                          customBorder: const CircleBorder(),
-                          child: const CircleAvatar(
-                            radius: 22,
-                            backgroundColor: AppColors.secondary,
-                            child: Icon(Icons.send_rounded,
-                                size: 20, color: Colors.white),
-                          ),
-                        ),
-                      ],
-                    )
-                  : Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _controller,
-                            minLines: 1,
-                            maxLines: 4,
-                            textInputAction: TextInputAction.send,
-                            onSubmitted: (_) =>
-                                _send(isCustomer: _viewerIsCustomer),
-                            decoration: InputDecoration(
-                              hintText: tr(context,
-                                  fr: 'Votre message...', ar: 'رسالتك...'),
-                              border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(24)),
-                              contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 10),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        InkWell(
-                          onTap: _attachPhoto,
-                          customBorder: const CircleBorder(),
-                          child: const CircleAvatar(
-                            radius: 19,
-                            backgroundColor: AppColors.primarySurface,
-                            child: Icon(Icons.add_photo_alternate_outlined,
-                                size: 20, color: AppColors.primary),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        InkWell(
-                          onTap: _sendLocation,
-                          customBorder: const CircleBorder(),
-                          child: const CircleAvatar(
-                            radius: 19,
-                            backgroundColor: AppColors.primarySurface,
-                            child: Icon(Icons.location_on_rounded,
-                                size: 20, color: AppColors.secondary),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        InkWell(
-                          onTap: _startRecording,
-                          customBorder: const CircleBorder(),
-                          child: const CircleAvatar(
-                            radius: 19,
-                            backgroundColor: AppColors.primarySurface,
-                            child: Icon(Icons.mic_none_rounded,
-                                size: 20, color: AppColors.secondary),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        InkWell(
-                          onTap: () => _send(isCustomer: _viewerIsCustomer),
-                          customBorder: const CircleBorder(),
-                          child: const CircleAvatar(
-                            radius: 22,
-                            backgroundColor: AppColors.primary,
-                            child: Icon(Icons.send_rounded,
-                                size: 20, color: Colors.white),
-                          ),
-                        ),
-                      ],
-                    ),
-            ),
+          ),
         ],
       ),
     );
   }
 
   String _lockedTitle(BuildContext context, RequestStatus? status) {
+    if (status?.isDone ?? false) {
+      return tr(context, fr: 'Chat non disponible', ar: 'المحادثة غير متاحة');
+    }
     switch (ChatStore.closureStateOf(widget.requestId)) {
       case ChatClosureReason.adminClosed:
         return tr(context,
             fr: "Conversation clôturée par l'administration.",
             ar: 'أغلق الإدارة هذه المحادثة.');
       case ChatClosureReason.expired:
-        return tr(context,
-            fr: 'Fenêtre de chat expirée — confirmez à nouveau pour discuter.',
-            ar: 'انتهت مدة المحادثة — أكّد الطلب من جديد للمحادثة.');
+        return chatExpiredText(context);
       case ChatClosureReason.none:
         break;
     }
     return status == RequestStatus.pending
         ? tr(context, fr: "En attente d'acceptation", ar: 'في انتظار القبول')
         : tr(context, fr: 'Chat non disponible', ar: 'المحادثة غير متاحة');
+  }
+}
+
+/// A bubble with its time and, for one's own message, whether it was sent.
+class _MessageSlot extends StatelessWidget {
+  const _MessageSlot({
+    required this.message,
+    required this.isMine,
+    required this.child,
+  });
+
+  final ChatMessage message;
+  final bool isMine;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final at = message.sentAt.toLocal();
+    final time = '${at.hour.toString().padLeft(2, '0')}:'
+        '${at.minute.toString().padLeft(2, '0')}';
+    return Align(
+      alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Column(
+          // Sides are the same in Arabic: the time stays under its bubble.
+          textDirection: TextDirection.ltr,
+          crossAxisAlignment:
+              isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+          children: [
+            child,
+            const SizedBox(height: 2),
+            ValueListenableBuilder<Set<String>>(
+              valueListenable: ChatStore.undelivered,
+              builder: (context, failed, _) {
+                if (!isMine || !failed.contains(message.id)) {
+                  return Text(
+                    time,
+                    style: const TextStyle(
+                        color: AppColors.textSecondary, fontSize: 11),
+                  );
+                }
+                return InkWell(
+                  onTap: () => ChatStore.retryDelivery(message.id),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text(
+                      tr(context,
+                          fr: 'Non envoyé. Réessayer',
+                          ar: 'لم يُرسل. أعد المحاولة'),
+                      style: const TextStyle(
+                        color: AppColors.error,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

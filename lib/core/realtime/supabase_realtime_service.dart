@@ -92,7 +92,7 @@ class SupabaseRealtimeService {
             final row = payload.newRecord;
             if (row.isEmpty) return; // DELETE events: out of scope
             final order = OrdersRepository.fromRow(row.cast<String, dynamic>());
-            if (order != null) RequestStore.applyRemoteOrder(order);
+            if (order != null) RequestStore.applyRemoteOrder(order, live: true);
           },
         )
         .subscribe();

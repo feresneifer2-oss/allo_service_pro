@@ -387,13 +387,12 @@ Future<void> _syncOneSignalPlayerId(String? supabaseUid) async {
         .eq('id', supabaseUid.trim())
         .maybeSingle();
 
-    if (proRow != null) {
-      await Supabase.instance.client.from('professionals').update(
-          {'onesignal_player_id': playerId}).eq('id', supabaseUid.trim());
-    } else {
-      await Supabase.instance.client.from('profiles').update(
-          {'onesignal_player_id': playerId}).eq('id', supabaseUid.trim());
-    }
+    await OneSignalService.setRole(proRow != null ? 'pro' : 'client');
+    // Stored on `profiles` for everyone: `professionals` has no UPDATE policy,
+    // so a write there silently matched nothing.
+    await Supabase.instance.client
+        .from('profiles')
+        .update({'onesignal_player_id': playerId}).eq('id', supabaseUid.trim());
   } catch (e, st) {
     debugPrint('SupabaseAuthBindings: _syncOneSignalPlayerId failed: $e');
     AppErrorHandler.report(e, st, context: '_syncOneSignalPlayerId');

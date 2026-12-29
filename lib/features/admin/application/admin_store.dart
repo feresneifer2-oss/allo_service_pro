@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:allo_service_pro/core/models/request_status.dart';
 import 'package:allo_service_pro/features/admin/data/admin_auth_repository.dart';
@@ -5,7 +6,9 @@ import 'package:allo_service_pro/features/admin/domain/pending_pro_model.dart';
 import 'package:allo_service_pro/features/auth/application/user_store.dart';
 import 'package:allo_service_pro/features/auth/application/supabase_auth_service.dart';
 import 'package:allo_service_pro/features/auth/data/profile_repository.dart';
+import 'package:allo_service_pro/core/data/services_catalog.dart';
 import 'package:allo_service_pro/core/error/app_error_handler.dart';
+import 'package:allo_service_pro/core/services/supabase_storage_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:allo_service_pro/features/notifications/application/notification_store.dart';
 import 'package:allo_service_pro/features/notifications/domain/notification_model.dart';
@@ -135,16 +138,80 @@ class AdminStore {
   static bool isClientSuspended(String? clientId) =>
       clientId != null && suspendedClients.value.contains(clientId);
 
-  static Future<void> suspendClient(String clientId) async {
-    if (suspendedClients.value.contains(clientId)) return;
+  /// SERVER-FIRST (Phase 10C): `false` = refused, nothing changes. A suspended
+  /// client can no longer create orders, whatever phone they use.
+  static Future<bool> suspendClient(String clientId) async {
+    if (suspendedClients.value.contains(clientId)) return true;
+    if (!await _setServerSuspension(clientId, true)) return false;
     suspendedClients.value = [...suspendedClients.value, clientId];
     await _persistSuspendedClients();
+    return true;
   }
 
-  static Future<void> reactivateClient(String clientId) async {
+  static Future<bool> reactivateClient(String clientId) async {
+    if (!await _setServerSuspension(clientId, false)) return false;
     suspendedClients.value =
         suspendedClients.value.where((c) => c != clientId).toList();
     await _persistSuspendedClients();
+    return true;
+  }
+
+  /// `true` when there is nothing to send (local-only build or identity).
+  static Future<bool> _setServerSuspension(String? id, bool suspended) async {
+    final uid = _uuidOrNull(id);
+    if (!SupabaseAuthService.isConfigured || uid == null) return true;
+    try {
+      await Supabase.instance.client.rpc(
+        'admin_set_suspension',
+        params: <String, dynamic>{'p_user_id': uid, 'p_suspended': suspended},
+      );
+      return true;
+    } catch (e, st) {
+      AppErrorHandler.report(e, st, context: 'AdminStore.setSuspension');
+      return false;
+    }
+  }
+
+  /// Loads the clients and the suspensions from the server, so the admin
+  /// panel shows every account and not only the ones seen on this phone.
+  static Future<void> hydrateModeration() async {
+    if (!SupabaseAuthService.isConfigured ||
+        SupabaseAuthService.currentUserId == null) {
+      return;
+    }
+    try {
+      final db = Supabase.instance.client;
+      final clients = await db.rpc('admin_list_clients') as List<dynamic>;
+      final blocked = await db.rpc('admin_list_suspended') as List<dynamic>;
+      final suspendedIds = <String>{
+        for (final r in blocked.cast<Map<String, dynamic>>())
+          r['user_id'] as String,
+        // Includes the automatic cancellation ban.
+        for (final r in clients.cast<Map<String, dynamic>>())
+          if (r['suspended'] == true) r['id'] as String,
+      };
+      UserStore.registeredClients.value = [
+        for (final r in clients.cast<Map<String, dynamic>>())
+          UserModel(
+            id: r['id'] as String,
+            name: r['name'] as String,
+            phone: r['phone'] as String,
+            email: r['email'] as String,
+            role: UserRole.client,
+          ),
+      ];
+      suspendedClients.value = suspendedIds.toList();
+      pendingPros.value = [
+        for (final p in pendingPros.value)
+          _uuidOrNull(p.authUid) == null
+              ? p
+              : p.copyWith(deactivated: suspendedIds.contains(p.authUid)),
+      ];
+      await _persistSuspendedClients();
+      await persistToPrefs();
+    } catch (e, st) {
+      AppErrorHandler.report(e, st, context: 'AdminStore.hydrateModeration');
+    }
   }
 
   static Future<void> _persistSuspendedClients() async {
@@ -179,16 +246,17 @@ class AdminStore {
   /// Suspending an ALREADY-suspended pro re-runs no side effect: the
   /// verification notification is emitted only on the actual transition,
   /// so repeat calls never duplicate the warning message.
-  static Future<void> suspendPro(String id) => _sequential(() async {
+  static Future<bool> suspendPro(String id) => _sequential(() async {
         // Guard: unknown proId → exit safely instead of throwing a
         // StateError from an unguarded firstWhere.
         final idx = pendingPros.value.indexWhere((p) => p.id == id);
-        if (idx == -1) return;
+        if (idx == -1) return false;
         // IDEMPOTENT (CodeRabbit): suspending an ALREADY-suspended pro
         // re-runs no side effect — the verification notification is emitted
         // only on the actual transition, so repeat calls never duplicate it.
-        if (pendingPros.value[idx].deactivated) return;
+        if (pendingPros.value[idx].deactivated) return true;
         final target = pendingPros.value[idx];
+        if (!await _setServerSuspension(target.authUid, true)) return false;
         setDeactivated(id, deactivated: true);
         NotificationStore.add(
           NotificationModel(
@@ -202,6 +270,7 @@ class AdminStore {
           ),
         );
         await persistToPrefs();
+        return true;
       });
 
   /// Re-activates a suspended professional — SAME SHARED LOCK as [suspendPro]
@@ -210,13 +279,14 @@ class AdminStore {
   /// through the [_sequential] pipeline — a concurrent suspend/re-activate
   /// pair can never interleave their state mutations. IDEMPOTENT too: an
   /// ALREADY-active entry replays no notification.
-  static Future<void> reactivatePro(String id) => _sequential(() async {
+  static Future<bool> reactivatePro(String id) => _sequential(() async {
         // Guard: unknown proId → exit safely instead of throwing a
         // StateError from an unguarded firstWhere.
         final idx = pendingPros.value.indexWhere((p) => p.id == id);
-        if (idx == -1) return;
-        if (!pendingPros.value[idx].deactivated) return;
+        if (idx == -1) return false;
+        if (!pendingPros.value[idx].deactivated) return true;
         final target = pendingPros.value[idx];
+        if (!await _setServerSuspension(target.authUid, false)) return false;
         setDeactivated(id, deactivated: false);
         NotificationStore.add(
           NotificationModel(
@@ -230,35 +300,8 @@ class AdminStore {
           ),
         );
         await persistToPrefs();
+        return true;
       });
-
-  // ─── Two-way verification messaging (AlloService ↔ Pro) ───────────────
-  /// Messages are stored on the pro registry entry as "sender|text" lines.
-  static Future<void> sendVerificationMessage(String proId, String text) async {
-    final t = text.trim();
-    if (t.isEmpty) return;
-    final idx = pendingPros.value.indexWhere((p) => p.id == proId);
-    if (idx == -1) return;
-    final list = List<PendingProModel>.from(pendingPros.value);
-    list[idx] = list[idx].copyWith(
-      adminMessages: [...list[idx].adminMessages, 'AlloService|$t'],
-    );
-    pendingPros.value = list;
-    await persistToPrefs();
-  }
-
-  static void proReply(String proId, String text) {
-    final t = text.trim();
-    if (t.isEmpty) return;
-    final idx = pendingPros.value.indexWhere((p) => p.id == proId);
-    if (idx == -1) return;
-    final list = List<PendingProModel>.from(pendingPros.value);
-    list[idx] = list[idx].copyWith(
-      adminMessages: [...list[idx].adminMessages, 'pro|$t'],
-    );
-    pendingPros.value = list;
-    persistToPrefs();
-  }
 
   static void setBadge(String id, String badge) {
     final list = List<PendingProModel>.from(pendingPros.value);
@@ -289,6 +332,25 @@ class AdminStore {
   static bool _hasEmail(String? email) =>
       email != null && email.trim().isNotEmpty;
 
+  /// Code read out loud to the support team, derived from the account so it is
+  /// the same on every phone. The local counter below started at 1 on each
+  /// device: every professional was PRO-00001.
+  static String? proCodeFor(String? authUid) {
+    final uid = _uuidOrNull(authUid);
+    return uid == null
+        ? null
+        : 'PRO-${uid.replaceAll('-', '').substring(0, 6).toUpperCase()}';
+  }
+
+  /// Services of a professional in one language, read from the catalog. The
+  /// server's `specialty` text only exists in the language of the phone that
+  /// registered; it is the fallback.
+  static List<String> _serviceNames(List<String> ids, {required bool ar}) => [
+        for (final id in ids)
+          if (AppServicesCatalog.byId(id) case final service?)
+            ar ? service.nameAr : service.nameFr,
+      ];
+
   /// Generates the next unique non-repeating identifier (PRO-00001…).
   static String _nextProCode() {
     final used = pendingPros.value.map((p) => p.proCode).toSet();
@@ -304,7 +366,7 @@ class AdminStore {
   /// Registers a new professional: assigns the unique PRO-XXXXX code,
   /// defaults to `status = pending`, no tokens, no badges, not paid.
   static PendingProModel registerPro(PendingProModel draft) {
-    final code = _nextProCode();
+    final code = proCodeFor(draft.authUid) ?? _nextProCode();
     final pro = draft.copyWith(
       proCode: code,
       status: 'pending',
@@ -581,7 +643,14 @@ class AdminStore {
   /// refused — fail-closed. Callers MUST check the result and skip their
   /// local account/profile updates on `false` (CodeRabbit): mutating the
   /// session when the repository accepted nothing would desync the two.
-  static Future<bool> resubmitProof(String id, {String? proofPath}) async {
+  ///
+  /// [uploadedPath] is the storage path of the new proof: it is what the
+  /// SERVER must keep, a device path being unreadable by the administrator.
+  static Future<bool> resubmitProof(
+    String id, {
+    String? proofPath,
+    String? uploadedPath,
+  }) async {
     final idx = pendingPros.value.indexWhere((p) => p.id == id);
     if (idx == -1) return false;
 
@@ -595,7 +664,7 @@ class AdminStore {
     // prefs and local session must never run ahead of the server.
     if (SupabaseAuthService.isConfigured) {
       final ok = await ProfileRepository.resubmitOwnProfessionalProof(
-        proofPath: proofPath,
+        proofPath: uploadedPath ?? proofPath,
       );
       if (!ok) return false;
     }
@@ -732,10 +801,13 @@ class AdminStore {
   /// through `admin_set_subscription` BEFORE any local change; a refused RPC
   /// leaves the registry untouched (fail-closed). An UNCONFIGURED
   /// (local-only) build keeps the legacy local-only behavior.
-  static Future<bool> grantSubscription(String id, {int days = 30}) async {
+  static Future<bool> grantSubscription(String id, {int days = 30}) =>
+      setSubscriptionUntil(id, DateTime.now().add(Duration(days: days)));
+
+  /// Same as [grantSubscription] with an explicit expiry date.
+  static Future<bool> setSubscriptionUntil(String id, DateTime until) async {
     final idx = pendingPros.value.indexWhere((p) => p.id == id);
     if (idx == -1) return false;
-    final until = DateTime.now().add(Duration(days: days));
     if (SupabaseAuthService.isConfigured) {
       final target = pendingPros.value[idx];
       final uid = _uuidOrNull(target.authUid ?? '') ?? target.id;
@@ -758,14 +830,24 @@ class AdminStore {
 
   /// Reverts/expires the paid cycle of ONE pro — removes the paid flag and
   /// the expiry so the pro drops back to trial mode on next sync.
-  static Future<void> revokeSubscription(String id) async {
+  ///
+  /// SERVER-FIRST, like [setSubscriptionUntil]: returns `false` (and changes
+  /// nothing) when the backend did not confirm the revocation.
+  static Future<bool> revokeSubscription(String id) async {
     final idx = pendingPros.value.indexWhere((p) => p.id == id);
-    if (idx == -1) return;
+    if (idx == -1) return false;
+    if (SupabaseAuthService.isConfigured) {
+      final target = pendingPros.value[idx];
+      final uid = _uuidOrNull(target.authUid ?? '') ?? target.id;
+      final ok = await AdminAuth.instance.setSubscription(userId: uid);
+      if (!ok) return false;
+    }
     final list = List<PendingProModel>.from(pendingPros.value);
     list[idx] = list[idx].copyWith(isPaid: false, paidUntilMs: null);
     pendingPros.value = list;
     await _syncSubscriptionForSession(list[idx]);
     await persistToPrefs();
+    return true;
   }
 
   /// Live-session mirror for the pro that is CURRENTLY logged in on this
@@ -940,14 +1022,14 @@ class AdminStore {
             .from('professionals')
             .select('tokens, paid_until')
             .eq('id', u.id)
-            .single();
-        final serverTokens = (proRow['tokens'] as num?)?.toInt();
+            .maybeSingle();
+        final serverTokens = (proRow?['tokens'] as num?)?.toInt();
         if (serverTokens != null &&
             ProProfileStore.tokens.value != serverTokens) {
           ProProfileStore.tokens.value = serverTokens;
           await ProProfileStore.persistToPrefs();
         }
-        final serverPaidUntil = proRow['paid_until'] as String?;
+        final serverPaidUntil = proRow?['paid_until'] as String?;
         await SubscriptionStore.applyServerPaidUntil(
             serverPaidUntil != null ? DateTime.parse(serverPaidUntil) : null);
       } catch (e, st) {
@@ -1211,27 +1293,44 @@ class AdminStore {
   }
 
   /// Adds a badge to the pro (no-op if already present).
-  static void addBadge(String id, String badge) {
-    final idx = pendingPros.value.indexWhere((p) => p.id == id);
-    if (idx == -1) return;
-    final list = List<PendingProModel>.from(pendingPros.value);
-    final badges = List<String>.from(list[idx].badges);
-    if (badges.contains(badge)) return;
-    badges.add(badge);
-    list[idx] = list[idx].copyWith(badges: badges);
-    pendingPros.value = list;
-    persistToPrefs();
-  }
+  static Future<bool> addBadge(String id, String badge) =>
+      _setBadges(id, (badges) => badges.add(badge));
 
   /// Removes a badge from the pro (no-op if absent).
-  static void removeBadge(String id, String badge) {
-    final idx = pendingPros.value.indexWhere((p) => p.id == id);
-    if (idx == -1) return;
+  static Future<bool> removeBadge(String id, String badge) =>
+      _setBadges(id, (badges) => badges.remove(badge));
+
+  /// SERVER-FIRST: clients read the badges from there. `false` = refused,
+  /// nothing changes.
+  static Future<bool> _setBadges(
+      String id, void Function(Set<String>) change) async {
+    var idx = pendingPros.value.indexWhere((p) => p.id == id);
+    if (idx == -1) return false;
+    final badges = pendingPros.value[idx].badges.toSet();
+    change(badges);
+    final uid = _uuidOrNull(pendingPros.value[idx].authUid);
+    if (SupabaseAuthService.isConfigured && uid != null) {
+      try {
+        await Supabase.instance.client.rpc(
+          'admin_set_badges',
+          params: <String, dynamic>{
+            'p_pro_id': uid,
+            'p_badges': badges.toList(),
+          },
+        );
+      } catch (e, st) {
+        AppErrorHandler.report(e, st, context: 'AdminStore.setBadges');
+        return false;
+      }
+      // The list may have been reloaded while the server answered.
+      idx = pendingPros.value.indexWhere((p) => p.id == id);
+      if (idx == -1) return true;
+    }
     final list = List<PendingProModel>.from(pendingPros.value);
-    final badges = List<String>.from(list[idx].badges)..remove(badge);
-    list[idx] = list[idx].copyWith(badges: badges);
+    list[idx] = list[idx].copyWith(badges: badges.toList());
     pendingPros.value = list;
-    persistToPrefs();
+    unawaited(persistToPrefs());
+    return true;
   }
 
   /// Adds or removes a manual badge (`verified` / `master` / `top_rated`).
@@ -1356,6 +1455,156 @@ class AdminStore {
   @visibleForTesting
   static Future<List<dynamic>?> Function()? debugApprovedProsOverride;
 
+  /// TEST SEAM: stands in for the `admin_list_professionals` RPC.
+  @visibleForTesting
+  static Future<List<dynamic>?> Function()? debugAdminProsOverride;
+
+  /// TEST SEAM: stands in for the signed-URL resolution of private documents.
+  @visibleForTesting
+  static Future<String?> Function(String path)? debugSignDocumentOverride;
+
+  /// Demo records seeded for local-only builds; dropped on real data.
+  static const _demoSeedIds = {'pp_1', 'pp_2'};
+
+  /// Phase 10B: loads EVERY dossier (pending included) for the admin panel,
+  /// so a professional registered on another phone can be reviewed here.
+  ///
+  /// Returns the number of server rows merged, or `null` when the list could
+  /// not be loaded (offline, not an administrator) — the UI must say so
+  /// instead of showing an empty queue.
+  static Future<int?> hydrateAllProsForAdmin() async {
+    if (debugAdminProsOverride == null &&
+        (!SupabaseAuthService.isConfigured ||
+            SupabaseAuthService.currentUserId == null)) {
+      return null;
+    }
+    try {
+      final override = debugAdminProsOverride;
+      final answer = override != null
+          ? await override()
+          : await Supabase.instance.client.rpc('admin_list_professionals');
+      if (answer is! List) return null;
+
+      final rows = <Map<String, dynamic>>[
+        for (final raw in answer)
+          if (raw is Map) Map<String, dynamic>.from(raw),
+      ];
+      // Resolved BEFORE the registry is read: nothing may await between the
+      // read and the write below, or a concurrent change would be lost.
+      final proofs = await Future.wait(
+        [for (final r in rows) _signDocument(r, 'proof_path')],
+      );
+      final selfies = await Future.wait(
+        [for (final r in rows) _signDocument(r, 'selfie_path')],
+      );
+
+      final list =
+          pendingPros.value.where((p) => !_demoSeedIds.contains(p.id)).toList();
+      var synced = 0;
+      for (var i = 0; i < rows.length; i++) {
+        final row = rows[i];
+        final id = _uuidOrNull(row['id'] as String?);
+        if (id == null) continue;
+        String text(String key) => (row[key] as String?)?.trim() ?? '';
+        List<String> strings(String key) {
+          final raw = row[key];
+          return raw is List
+              ? raw.whereType<String>().toList(growable: false)
+              : const <String>[];
+        }
+
+        final zones = strings('zones');
+        final namesFr = _serviceNames(strings('service_ids'), ar: false);
+        final namesAr = _serviceNames(strings('service_ids'), ar: true);
+        final paidUntil = DateTime.tryParse(text('paid_until'));
+        final created = DateTime.tryParse(text('created_at'))?.toLocal();
+        final reason = text('rejection_reason');
+        final server = PendingProModel(
+          id: id,
+          authUid: id,
+          name: text('name'),
+          phone: text('phone'),
+          email: text('email').isEmpty ? null : text('email'),
+          proCode: proCodeFor(id),
+          professionFr:
+              namesFr.isEmpty ? text('specialty') : namesFr.join(', '),
+          professionAr:
+              namesAr.isEmpty ? text('specialty') : namesAr.join('، '),
+          specialtiesFr: namesFr,
+          specialtiesAr: namesAr,
+          submittedAt: created == null
+              ? _todayLabel()
+              : '${created.day.toString().padLeft(2, '0')}/'
+                  '${created.month.toString().padLeft(2, '0')}/${created.year}',
+          status: text('status').isEmpty ? 'pending' : text('status'),
+          rejectionReason: reason.isEmpty ? null : reason,
+          description: text('bio'),
+          categoryId: text('category_id').isEmpty ? null : text('category_id'),
+          serviceIds: strings('service_ids'),
+          galleryPhotos: strings('work_images'),
+          badges: strings('badges'),
+          zones: zones,
+          city: text('city').isNotEmpty
+              ? text('city')
+              : (zones.isEmpty ? null : zones.first),
+          experienceYears: (row['experience_years'] as num?)?.toInt(),
+          pricingType:
+              text('pricing_type').isEmpty ? null : text('pricing_type'),
+          priceFrom: (row['price_from'] as num?)?.toInt(),
+          tokens: (row['tokens'] as num?)?.toInt() ?? 0,
+          isPaid: paidUntil != null && paidUntil.isAfter(DateTime.now()),
+          paidUntilMs: paidUntil?.millisecondsSinceEpoch,
+          docImage: proofs[i],
+          selfiePath: selfies[i],
+          proofImagePath: text('proof_path'),
+          selfieImagePath: text('selfie_path'),
+        );
+
+        final idx = list.indexWhere((p) => p.id == id || p.authUid == id);
+        if (idx == -1) {
+          list.add(server);
+        } else {
+          final prior = list[idx];
+          list[idx] = server.copyWith(
+            id: prior.id,
+            name: server.name.isEmpty ? prior.name : null,
+            phone: server.phone.isEmpty ? prior.phone : null,
+            email: server.email ?? prior.email,
+            docImage: server.docImage ?? prior.docImage,
+            selfiePath: server.selfiePath ?? prior.selfiePath,
+            badges: server.badges,
+            docType: prior.docType,
+            experienceYears: server.experienceYears ?? prior.experienceYears,
+            deactivated: prior.deactivated,
+            adminMessages: prior.adminMessages,
+            rating: prior.rating,
+            reviewCount: prior.reviewCount,
+          );
+        }
+        synced++;
+      }
+      pendingPros.value = list;
+      await persistToPrefs();
+      return synced;
+    } catch (e, st) {
+      AppErrorHandler.report(e, st,
+          context: 'AdminStore.hydrateAllProsForAdmin');
+      return null;
+    }
+  }
+
+  /// Short-lived URL of a private document, or `null` when the row carries no
+  /// uploaded file (a device-local path means the upload never succeeded).
+  static Future<String?> _signDocument(
+      Map<String, dynamic> row, String key) async {
+    final path = (row[key] as String?)?.trim() ?? '';
+    final uid = (row['id'] as String?)?.trim() ?? '';
+    if (uid.isEmpty || !path.startsWith('$uid/')) return null;
+    final override = debugSignDocumentOverride;
+    if (override != null) return override(path);
+    return SupabaseStorageService.createDocumentSignedUrl(path);
+  }
+
   /// Phase 4C: hydrate the client-facing registry from Supabase.
   /// Merges approved pros into pendingPros. Idempotent (updates in place).
   /// Returns count synced.
@@ -1438,13 +1687,20 @@ class AdminStore {
             ? zonesRaw.whereType<String>().toList(growable: false)
             : const <String>[];
 
+        final namesFr = _serviceNames(serviceIds, ar: false);
+        final namesAr = _serviceNames(serviceIds, ar: true);
+        final cityRaw = (row['city'] as String?)?.trim() ?? '';
+
         final model = PendingProModel(
           id: id,
           name: name,
           phone: phone,
           email: (email != null && email.isNotEmpty) ? email : null,
-          professionFr: specialty,
-          professionAr: specialty,
+          professionFr: namesFr.isEmpty ? specialty : namesFr.join(', '),
+          professionAr: namesAr.isEmpty ? specialty : namesAr.join('، '),
+          specialtiesFr: namesFr,
+          specialtiesAr: namesAr,
+          experienceYears: (row['experience_years'] as num?)?.toInt(),
           submittedAt: _todayLabel(),
           status: 'approved',
           authUid: _uuidOrNull(id),
@@ -1455,7 +1711,9 @@ class AdminStore {
           zones: zones,
           // Phase 4G: derive city from the first zone (backward-compat with
           // the city-based live getter).
-          city: zones.isNotEmpty ? zones.first : null,
+          city: cityRaw.isNotEmpty
+              ? cityRaw
+              : (zones.isNotEmpty ? zones.first : null),
           description: bio,
           pricingType: pricingType,
           priceFrom: priceFrom,
@@ -1480,6 +1738,12 @@ class AdminStore {
             proCode: prior.proCode,
             // Device-local proof path; the server never stores it.
             docImage: prior.docImage,
+            // Not part of the public list: keep what the admin list loaded.
+            tokens: prior.tokens,
+            isPaid: prior.isPaid,
+            paidUntilMs: prior.paidUntilMs,
+            deactivated: prior.deactivated,
+            selfiePath: prior.selfiePath,
             // An empty server field must never erase a real local value.
             name: name.isNotEmpty ? name : prior.name,
             phone: phone.isNotEmpty ? phone : prior.phone,

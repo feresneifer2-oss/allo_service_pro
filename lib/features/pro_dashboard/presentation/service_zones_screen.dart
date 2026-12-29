@@ -37,17 +37,16 @@ class _ServiceZonesScreenState extends State<ServiceZonesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.slate900,
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: AppColors.slate800,
+        backgroundColor: Colors.white,
         title: Text(
           tr(context, fr: 'Zones de service', ar: 'مناطق الخدمة'),
-          style: const TextStyle(color: Colors.white),
+          style: const TextStyle(color: AppColors.textPrimary),
         ),
-        iconTheme: const IconThemeData(color: Colors.white),
         actions: [
           IconButton(
-            icon: const Icon(Icons.check, color: Colors.white),
+            icon: const Icon(Icons.check, color: AppColors.textPrimary),
             onPressed: _saveZones,
           ),
         ],
@@ -66,8 +65,8 @@ class _ServiceZonesScreenState extends State<ServiceZonesScreen> {
             initiallyExpanded: isSelected,
             tilePadding:
                 const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            backgroundColor: AppColors.slate800,
-            collapsedBackgroundColor: AppColors.slate800,
+            backgroundColor: Colors.white,
+            collapsedBackgroundColor: Colors.white,
             leading: Checkbox(
               value: isSelected,
               onChanged: (value) {
@@ -86,14 +85,15 @@ class _ServiceZonesScreenState extends State<ServiceZonesScreen> {
             title: Text(
               govName,
               style: const TextStyle(
-                color: Colors.white,
+                color: AppColors.textPrimary,
                 fontWeight: FontWeight.bold,
                 fontSize: 16,
               ),
             ),
             subtitle: Text(
               '${selectedCities.length} ${tr(context, fr: 'ville(s) sélectionnée(s)', ar: 'مدينة/مدن مختارة')}',
-              style: const TextStyle(color: AppColors.slate400, fontSize: 12),
+              style:
+                  const TextStyle(color: AppColors.textSecondary, fontSize: 12),
             ),
             children: [
               Padding(
@@ -105,7 +105,7 @@ class _ServiceZonesScreenState extends State<ServiceZonesScreen> {
                       tr(context,
                           fr: 'Sélectionner les villes', ar: 'اختر المدن'),
                       style: const TextStyle(
-                        color: AppColors.slate400,
+                        color: AppColors.textSecondary,
                         fontSize: 14,
                         fontWeight: FontWeight.bold,
                       ),
@@ -126,7 +126,7 @@ class _ServiceZonesScreenState extends State<ServiceZonesScreen> {
                             style: TextStyle(
                               color: isCitySelected
                                   ? Colors.white
-                                  : AppColors.slate400,
+                                  : AppColors.textSecondary,
                               fontSize: 12,
                             ),
                           ),
@@ -146,7 +146,7 @@ class _ServiceZonesScreenState extends State<ServiceZonesScreen> {
                             });
                           },
                           selectedColor: AppColors.secondary,
-                          backgroundColor: AppColors.slate900,
+                          backgroundColor: AppColors.background,
                           checkmarkColor: Colors.white,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(20),
@@ -174,7 +174,7 @@ class _ServiceZonesScreenState extends State<ServiceZonesScreen> {
             children: [
               Text(
                 '${_selectedGovernorates.length} ${tr(context, fr: 'gouvernorat(s)', ar: 'معتمدية/معتمديات')}',
-                style: const TextStyle(color: AppColors.slate400),
+                style: const TextStyle(color: AppColors.textSecondary),
               ),
               const SizedBox(height: 12),
               SizedBox(
@@ -187,7 +187,7 @@ class _ServiceZonesScreenState extends State<ServiceZonesScreen> {
                   ),
                   child: Text(
                     tr(context, fr: 'Enregistrer', ar: 'حفظ'),
-                    style: const TextStyle(color: Colors.white),
+                    style: const TextStyle(color: AppColors.textPrimary),
                   ),
                 ),
               ),

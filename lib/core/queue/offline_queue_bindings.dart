@@ -6,6 +6,7 @@ import 'package:allo_service_pro/core/queue/queued_action.dart';
 import 'package:allo_service_pro/features/auth/application/supabase_auth_service.dart';
 import 'package:allo_service_pro/features/pro_dashboard/data/pro_availability_repository.dart';
 import 'package:allo_service_pro/features/pro_dashboard/application/pro_profile_store.dart';
+import 'package:allo_service_pro/features/requests/application/order_photo_service.dart';
 import 'package:allo_service_pro/features/requests/application/request_store.dart';
 import 'package:allo_service_pro/features/requests/data/orders_repository.dart';
 
@@ -75,9 +76,16 @@ class OfflineQueueBindings {
       final mirrored = await RequestStore.mirrorPendingCreation(
         rawRow.cast<String, dynamic>(),
       );
-      return mirrored
-          ? QueueExecutionResult.applied
-          : QueueExecutionResult.retry;
+      if (!mirrored) return QueueExecutionResult.retry;
+      final photos = action.payload['photos'];
+      if (photos is List && photos.isNotEmpty) {
+        final draft = OrdersRepository.fromRow(<String, dynamic>{
+          ...rawRow.cast<String, dynamic>(),
+          'photo_paths': photos,
+        });
+        if (draft != null) await OrderPhotoService.sendPhotos(draft);
+      }
+      return QueueExecutionResult.applied;
     } catch (error, stackTrace) {
       AppErrorHandler.report(
         error,
@@ -129,7 +137,16 @@ class OfflineQueueBindings {
         return QueueExecutionResult.applied;
       }
 
-      if (current.status == targetStatus) {
+      // ACCEPTED, THEN ADVANCED OFFLINE (Phase 10A): when the pro accepted AND
+      // moved the job forward before reconnecting, the local status is already
+      // past `accepted`. The acceptance must still reach pro_accept_order —
+      // the backend refuses every later transition of a `pending` order.
+      final acceptedThenAdvanced = targetStatus == RequestStatus.accepted &&
+          current.status != RequestStatus.pending &&
+          current.status != RequestStatus.refused &&
+          OrdersRepository.isConfigured;
+
+      if (current.status == targetStatus || acceptedThenAdvanced) {
         // The optimistic apply already mutated the local store when the
         // device went offline — the queued action's REMAINING work is the
         // BACKEND SYNC ONLY. For `accepted` transitions we must call the
