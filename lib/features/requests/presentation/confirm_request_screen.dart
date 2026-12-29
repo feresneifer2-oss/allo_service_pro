@@ -1,10 +1,14 @@
 import 'package:allo_service_pro/features/requests/data/orders_repository.dart';
 import 'package:flutter/material.dart';
 
+import 'package:allo_service_pro/core/data/tunisian_locations.dart';
+import 'package:allo_service_pro/core/network/connectivity_store.dart';
 import 'package:allo_service_pro/core/theme/app_colors.dart';
 import 'package:allo_service_pro/features/professionals/data/professionals_repository.dart';
+import 'package:allo_service_pro/features/requests/application/open_orders_store.dart';
 import 'package:allo_service_pro/features/requests/application/order_photo_service.dart';
 import 'package:allo_service_pro/features/requests/application/request_store.dart';
+import 'package:allo_service_pro/features/requests/data/open_orders_repository.dart';
 import 'package:allo_service_pro/features/requests/models/service_request.dart';
 import 'package:allo_service_pro/features/requests/presentation/request_sent_screen.dart';
 import 'package:allo_service_pro/shared/app_locale.dart';
@@ -24,6 +28,61 @@ class ConfirmRequestScreen extends StatefulWidget {
 class _ConfirmRequestScreenState extends State<ConfirmRequestScreen> {
   bool _isSubmitting = false;
 
+  void _say(String text) => ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(text), backgroundColor: AppColors.error));
+
+  /// Sends the order to every matching professional. Unlike an order for one
+  /// professional it needs the connection: nobody is reached without it.
+  Future<void> _sendToEveryone() async {
+    if (!ConnectivityStore.isOnline.value) {
+      _say(tr(context,
+          fr: 'Pas de connexion. Réessayez une fois en ligne.',
+          ar: 'لا يوجد اتصال. حاول مجددًا عند عودة الإنترنت.'));
+      return;
+    }
+    setState(() => _isSubmitting = true);
+    final draft = widget.request;
+    final blocked = await OrdersRepository.amIBlocked() == true;
+    final answer = blocked ? null : await OpenOrdersStore.send(draft);
+    if (!mounted) return;
+
+    if (answer?.outcome != OpenOrderOutcome.sent) {
+      setState(() => _isSubmitting = false);
+      _say(switch (answer?.outcome) {
+        null => tr(context,
+            fr: 'Votre compte est suspendu. Contactez le support.',
+            ar: 'تم تجميد حسابك. تواصل مع الدعم.'),
+        OpenOrderOutcome.noProfessional => tr(context,
+            fr: 'Aucun pro ne propose ce service dans ce gouvernorat pour le moment.',
+            ar: 'لا يوجد محترف يقدّم هذه الخدمة في هذه الولاية حاليًا.'),
+        OpenOrderOutcome.tooMany => tr(context,
+            fr: "Vous avez déjà 3 demandes en recherche. Annulez-en une ou attendez une réponse.",
+            ar: 'لديك 3 طلبات قيد البحث. ألغِ واحدًا أو انتظر الرد.'),
+        _ => tr(context,
+            fr: "La demande n'est pas partie. Réessayez.",
+            ar: 'لم يُرسل الطلب. حاول مجددًا.'),
+      });
+      return;
+    }
+
+    final messenger = ScaffoldMessenger.of(context);
+    final photosFailed = tr(context,
+        fr: "Demande envoyée, mais des photos n'ont pas pu être transmises.",
+        ar: 'تم إرسال الطلب، لكن تعذّر إرسال بعض الصور.');
+    if (await OrderPhotoService.sendPhotos(draft) > 0) {
+      messenger.showSnackBar(SnackBar(content: Text(photosFailed)));
+    }
+    if (!mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            RequestSentScreen(requestId: draft.id, reached: answer!.reached),
+      ),
+      (r) => r.isFirst,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final request = widget.request;
@@ -34,6 +93,7 @@ class _ConfirmRequestScreenState extends State<ConfirmRequestScreen> {
     final time =
         '${request.dateTime.hour.toString().padLeft(2, '0')}:${request.dateTime.minute.toString().padLeft(2, '0')}';
 
+    final place = TunisianLocations.getLocationByFr(request.governorate ?? '');
     final pro = ProfessionalsRepository.byId(request.professionalId);
     final price = pro == null
         ? null
@@ -80,7 +140,17 @@ class _ConfirmRequestScreenState extends State<ConfirmRequestScreen> {
                     _Row(
                         Icons.person_rounded,
                         tr(context, fr: 'Professionnel', ar: 'المحترف'),
-                        request.professionalName),
+                        request.isOpen
+                            ? tr(context,
+                                fr: 'Le premier qui accepte', ar: 'أول من يقبل')
+                            : request.professionalName),
+                    if (place != null)
+                      _Row(
+                          Icons.map_rounded,
+                          tr(context, fr: 'Gouvernorat', ar: 'الولاية'),
+                          tr(context,
+                              fr: place.governorateFr,
+                              ar: place.governorateAr)),
                     _Row(
                         Icons.calendar_month_rounded,
                         tr(context, fr: 'Date et heure', ar: 'التاريخ والوقت'),
@@ -160,6 +230,7 @@ class _ConfirmRequestScreenState extends State<ConfirmRequestScreen> {
                       ? null
                       : () async {
                           if (_isSubmitting) return;
+                          if (request.isOpen) return _sendToEveryone();
                           // PHASE 7-2a: availability gate — refuse orders to an offline pro.
                           // fallback: true matches the feed semantics (absent row = available).
                           // Phase 7-4: the board is keyed by the pro's UUID (`pro_id`);

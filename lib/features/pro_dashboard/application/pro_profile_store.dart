@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:allo_service_pro/core/data/services_catalog.dart';
 import 'package:allo_service_pro/core/models/request_status.dart';
+import 'package:allo_service_pro/features/requests/application/open_orders_store.dart';
 import 'package:allo_service_pro/features/requests/models/service_request.dart';
 import 'package:allo_service_pro/core/network/connectivity_store.dart';
 import 'package:allo_service_pro/core/queue/offline_queue.dart';
@@ -148,6 +149,8 @@ class ProProfileStore {
     }
     await _persistAvailability(value);
     await _pushAvailability(value);
+    // Open orders are only shown to a professional who is available.
+    await OpenOrdersStore.refresh();
   }
 
   /// REALTIME / SESSION-START INGRESS of the pro's OWN row.

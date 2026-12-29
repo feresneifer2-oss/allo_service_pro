@@ -8,6 +8,7 @@ import 'package:allo_service_pro/features/admin/application/admin_store.dart';
 import 'package:allo_service_pro/features/auth/application/supabase_auth_service.dart';
 import 'package:allo_service_pro/features/chat/application/chat_store.dart';
 import 'package:allo_service_pro/features/pro_dashboard/application/pro_availability_store.dart';
+import 'package:allo_service_pro/features/requests/application/open_orders_store.dart';
 import 'package:allo_service_pro/features/requests/application/request_store.dart';
 
 /// Catches up with the server when the app comes back to the front.
@@ -35,6 +36,7 @@ class ForegroundRefresh with WidgetsBindingObserver {
       RequestStore.hydrateFromSupabase(),
       AdminStore.hydrateApprovedProsFromSupabase(),
       ProAvailabilityStore.hydrateFromSupabase(),
+      OpenOrdersStore.refresh(),
     ]);
     await ChatStore.hydrateOpenRooms();
   }

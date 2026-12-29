@@ -277,6 +277,8 @@ class OrdersRepository {
         rating: (row['rating'] as num?)?.toDouble(),
         reviewComment: row['review_comment'] as String?,
         createdAt: createdAt,
+        governorate: row['governorate'] as String?,
+        serviceId: row['service_id'] as String?,
       );
     } catch (e) {
       debugPrint('OrdersRepository.fromRow: malformed row skipped: $e');

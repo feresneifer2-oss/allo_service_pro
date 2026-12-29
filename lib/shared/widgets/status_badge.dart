@@ -5,11 +5,15 @@ import 'package:allo_service_pro/core/theme/app_colors.dart';
 import 'package:allo_service_pro/shared/app_locale.dart';
 
 class StatusBadge extends StatelessWidget {
-  const StatusBadge({super.key, required this.status});
+  const StatusBadge({super.key, required this.status, this.expired = false});
 
   final RequestStatus status;
 
+  /// Nobody accepted it before the appointment.
+  final bool expired;
+
   Color get _color {
+    if (expired) return AppColors.error;
     switch (status) {
       case RequestStatus.pending:
         return AppColors.warning;
@@ -35,7 +39,10 @@ class StatusBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
-        tr(context, fr: status.labelFr(status), ar: status.labelAr(status)),
+        expired
+            ? tr(context, fr: 'Sans réponse', ar: 'بلا رد')
+            : tr(context,
+                fr: status.labelFr(status), ar: status.labelAr(status)),
         style: TextStyle(
           color: _color,
           fontWeight: FontWeight.w700,

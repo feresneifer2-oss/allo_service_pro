@@ -10,6 +10,7 @@ import 'package:allo_service_pro/features/auth/data/profile_repository.dart';
 import 'package:allo_service_pro/features/pro_dashboard/application/pro_availability_store.dart';
 import 'package:allo_service_pro/features/pro_dashboard/application/pro_profile_store.dart';
 import 'package:allo_service_pro/features/pro_dashboard/application/subscription_store.dart';
+import 'package:allo_service_pro/features/requests/application/open_orders_store.dart';
 import 'package:allo_service_pro/core/realtime/supabase_realtime_service.dart';
 import 'package:allo_service_pro/core/services/onesignal_service.dart';
 
@@ -98,6 +99,7 @@ Future<void> _processEvent(AuthState state) async {
       // `ProProfileStore.isAvailable` when it lands, and the locally cached
       // flag already covered the very first frame.
       unawaited(ProAvailabilityStore.hydrateFromSupabase());
+      unawaited(OpenOrdersStore.refresh());
     case AuthChangeEvent.signedOut:
       // Only clear the LOCAL session when one is actually bound — a remote
       // sign-out for an anonymous local session (admin-only flows) must not

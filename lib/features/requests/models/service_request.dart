@@ -39,6 +39,20 @@ class ServiceRequest {
   final String? reviewComment;
   final DateTime createdAt;
 
+  /// Governorate (French name) and catalog service of an order sent to every
+  /// matching professional instead of one of them. Null for any other order.
+  final String? governorate;
+  final String? serviceId;
+
+  /// Sent to every matching professional, accepted by nobody yet.
+  bool get isOpen =>
+      governorate != null &&
+      (professionalAuthUid ?? '').isEmpty &&
+      status == RequestStatus.pending;
+
+  /// Still open when the appointment came: the server stopped offering it.
+  bool get isExpired => isOpen && !dateTime.isAfter(DateTime.now());
+
   const ServiceRequest({
     required this.id,
     required this.serviceTitleFr,
@@ -57,6 +71,8 @@ class ServiceRequest {
     this.rating,
     this.reviewComment,
     required this.createdAt,
+    this.governorate,
+    this.serviceId,
   });
 
   ServiceRequest copyWith({
@@ -96,6 +112,8 @@ class ServiceRequest {
       rating: rating ?? this.rating,
       reviewComment: reviewComment ?? this.reviewComment,
       createdAt: createdAt,
+      governorate: governorate,
+      serviceId: serviceId,
     );
   }
 }

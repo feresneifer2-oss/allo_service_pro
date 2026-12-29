@@ -18,6 +18,7 @@ Pour les clients
 • Cherchez parmi 99 services répartis en 11 catégories
 • Consultez le profil, les réalisations et les avis de chaque professionnel
 • Envoyez votre demande avec la date, l'adresse et des photos
+• Pressé ? Envoyez-la à tous les pros de votre gouvernorat : le premier qui accepte s'en occupe
 • Suivez l'avancement : acceptée, en route, arrivé, terminée
 • Discutez avec le professionnel après son acceptation : texte, photos, messages vocaux
 • Donnez votre avis à la fin du service

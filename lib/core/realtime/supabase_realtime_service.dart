@@ -7,6 +7,7 @@ import '../../features/auth/application/verification_sync_service.dart';
 import '../../features/chat/application/chat_store.dart';
 import '../../features/chat/data/messages_repository.dart';
 import '../../features/pro_dashboard/application/pro_availability_store.dart';
+import '../../features/requests/application/open_orders_store.dart';
 import '../../features/requests/application/request_store.dart';
 import '../../features/requests/data/orders_repository.dart';
 
@@ -31,6 +32,9 @@ import '../../features/requests/data/orders_repository.dart';
 ///     status and navigation follows instantly. Without it an approval only
 ///     landed on boot / resume / a connectivity change — up to the 5-minute
 ///     cache TTL.
+///   • `realtime:public:order_offers` → any change of the caller's own offers →
+///     [OpenOrdersStore.refresh]: an open order appears, and disappears once
+///     another professional took it.
 ///
 /// LIFECYCLE: [start] is idempotent (safe to call again) and a no-op when
 /// Supabase is not initialized (tests / offline demo builds). [stop] removes
@@ -42,6 +46,7 @@ class SupabaseRealtimeService {
   static RealtimeChannel? _messagesChannel;
   static RealtimeChannel? _availabilityChannel;
   static RealtimeChannel? _professionalsChannel;
+  static RealtimeChannel? _offersChannel;
 
   /// Monotonic BINDING GENERATION.
   ///
@@ -169,10 +174,29 @@ class SupabaseRealtimeService {
             },
           )
           .subscribe();
+
+      // ── OPEN ORDERS: the row only says "look again" ──
+      _offersChannel = client
+          .channel('realtime:public:order_offers:$ownUid')
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'order_offers',
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.eq,
+              column: 'pro_id',
+              value: ownUid,
+            ),
+            callback: (_) {
+              if (generation != _generation) return; // stale delivery
+              unawaited(OpenOrdersStore.refresh());
+            },
+          )
+          .subscribe();
     }
 
     debugPrint('RealtimeService: channels bound '
-        '(orders + messages + pro_availability + professionals).');
+        '(orders + messages + pro_availability + professionals + offers).');
   }
 
   /// Removes both channels (sign-out) so a signed-out device stops ingesting
@@ -193,10 +217,12 @@ class SupabaseRealtimeService {
     final messages = _messagesChannel;
     final availability = _availabilityChannel;
     final professionals = _professionalsChannel;
+    final offers = _offersChannel;
     _ordersChannel = null;
     _messagesChannel = null;
     _availabilityChannel = null;
     _professionalsChannel = null;
+    _offersChannel = null;
 
     if (client == null) {
       debugPrint('RealtimeService.stop: Supabase not initialized — '
@@ -208,6 +234,7 @@ class SupabaseRealtimeService {
     await _removeChannel(client, messages, 'messages');
     await _removeChannel(client, availability, 'pro_availability');
     await _removeChannel(client, professionals, 'professionals');
+    await _removeChannel(client, offers, 'order_offers');
   }
 
   /// Removes ONE channel inside its own guard, so a failure never aborts the
@@ -236,5 +263,6 @@ class SupabaseRealtimeService {
     _messagesChannel = null;
     _availabilityChannel = null;
     _professionalsChannel = null;
+    _offersChannel = null;
   }
 }

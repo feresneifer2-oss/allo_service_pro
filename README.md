@@ -27,6 +27,7 @@ L'application utilise une architecture **local-first** : les données sont mises
 
 ### Fonctionnalités clés récentes
 
+- **Demande à tous les pros** : le client choisit un service, un gouvernorat et une heure ; tous les pros concernés la reçoivent, le premier qui accepte la prend (RPC `create_open_order`, `pro_open_orders`, `pro_take_open_order` ; table `order_offers`). Le nom et l'adresse du client ne sont visibles qu'après l'acceptation.
 - **Chat Media Privé avec Signed URLs** : Les médias de chat (photos/voix) sont stockés dans un bucket privé. Les URLs signées (expire 1h) sont générées côté client pour les afficher.
 - **Notifications push** : Intégration OneSignal avec `login(userId)` sur session, `player_id` synced en base, `requestPermission()` sur l'ouverture de l'app.
 - **Gestion des abonnements** : Panneau d'administration avec `admin_set_subscription` RPC. Un abonnement coûte 15 TND/mois avec `paid_until` sur la table `professionals`.

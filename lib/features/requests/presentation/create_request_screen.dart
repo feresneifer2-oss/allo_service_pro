@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'package:allo_service_pro/core/data/services_catalog.dart';
+import 'package:allo_service_pro/core/data/tunisian_locations.dart';
 import 'package:allo_service_pro/core/location/location_service.dart';
 import 'package:allo_service_pro/core/services/document_media_service.dart';
 import 'package:allo_service_pro/core/theme/app_colors.dart';
@@ -21,12 +23,30 @@ class CreateRequestScreen extends StatefulWidget {
     required this.serviceTitleAr,
     required this.professionalId,
     required this.professionalName,
-  });
+  })  : service = null,
+        governorate = null,
+        slot = null;
+
+  /// The request goes to every professional of [service] in [governorate], at
+  /// the time already chosen, instead of one of them.
+  CreateRequestScreen.open({
+    super.key,
+    required ServiceItem this.service,
+    required TunisianLocation this.governorate,
+    required DateTime this.slot,
+  })  : serviceTitleFr = service.nameFr,
+        serviceTitleAr = service.nameAr,
+        professionalId = '',
+        professionalName = '';
 
   final String serviceTitleFr;
   final String serviceTitleAr;
   final String professionalId;
   final String professionalName;
+
+  final ServiceItem? service;
+  final TunisianLocation? governorate;
+  final DateTime? slot;
 
   @override
   State<CreateRequestScreen> createState() => _CreateRequestScreenState();
@@ -35,8 +55,9 @@ class CreateRequestScreen extends StatefulWidget {
 class _CreateRequestScreenState extends State<CreateRequestScreen> {
   final _addressController = TextEditingController();
   final _messageController = TextEditingController();
-  DateTime? _selectedDate;
-  TimeOfDay? _selectedTime;
+  late DateTime? _selectedDate = widget.slot;
+  late TimeOfDay? _selectedTime =
+      widget.slot == null ? null : TimeOfDay.fromDateTime(widget.slot!);
   final List<String> _photos = [];
 
   /// Services to choose from when the professional offers several and the
@@ -60,7 +81,12 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
     ];
   }
 
-  int get _offset => _services.isEmpty ? 0 : 1;
+  /// The time was chosen before a quick request gets here.
+  int get _offset => widget.slot != null
+      ? -1
+      : _services.isEmpty
+          ? 0
+          : 1;
 
   @override
   void initState() {
@@ -71,12 +97,23 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
   /// Whether the manual-entry SnackBar was already shown for this screen.
   bool _manualNoticeShown = false;
 
+  /// The professionals reached are those of the chosen governorate: an address
+  /// found somewhere else would send one of them to the wrong place.
+  bool _isElsewhere(String address) {
+    final chosen = widget.governorate;
+    if (chosen == null) return false;
+    final found = TunisianLocations.fromAddress(address);
+    return found != null && found.key != chosen.key;
+  }
+
   /// GPS auto-fill: prefill the address from the resolved location and
   /// keep listening in case the startup detection completes while this
   /// screen is open. The user can always edit/overwrite manually.
   void _autoFillAddress() {
     final detected = LocationService.resolvedAddress.value;
-    if (detected != null && _addressController.text.trim().isEmpty) {
+    if (detected != null &&
+        !_isElsewhere(detected) &&
+        _addressController.text.trim().isEmpty) {
       _addressController.text = detected;
     }
     LocationService.resolvedAddress.addListener(_onAddressResolved);
@@ -91,6 +128,14 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
   Future<void> _useCurrentLocation() async {
     final address = await LocationService.instance.requestFreshLocation();
     if (!mounted) return;
+    if (address != null && _isElsewhere(address)) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(tr(context,
+            fr: "Votre position n'est pas dans le gouvernorat choisi. Écrivez l'adresse où se fera le service.",
+            ar: 'موقعك ليس في الولاية المختارة. اكتب عنوان مكان الخدمة.')),
+      ));
+      return;
+    }
     if (address != null && address.isNotEmpty) {
       setState(() {
         _addressController.text = address;
@@ -111,7 +156,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
 
   void _onAddressResolved() {
     final value = LocationService.resolvedAddress.value;
-    if (value == null || !mounted) return;
+    if (value == null || !mounted || _isElsewhere(value)) return;
     if (_addressController.text.trim().isEmpty) {
       setState(() => _addressController.text = value);
     }
@@ -271,6 +316,8 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
       message: _messageController.text.trim(),
       photoPaths: List.from(_photos),
       createdAt: DateTime.now(),
+      governorate: widget.governorate?.governorateFr,
+      serviceId: widget.service?.id,
     );
 
     Navigator.push(
@@ -325,18 +372,30 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
                 ),
                 const SizedBox(height: 24),
               ],
-              SectionTitle(
-                  title: tr(context,
-                      fr: '${1 + _offset}. Horaire',
-                      ar: '${1 + _offset}. الموعد')),
-              const SizedBox(height: 12),
-              SlotPicker(
-                date: _selectedDate,
-                time: _selectedTime,
-                onDate: _selectDate,
-                onTime: (t) => setState(() => _selectedTime = t),
-                onOtherDate: _pickDate,
-              ),
+              if (widget.slot case final slot?)
+                _QuickSummary(
+                  service: tr(context,
+                      fr: widget.serviceTitleFr, ar: widget.serviceTitleAr),
+                  details: '${tr(
+                    context,
+                    fr: widget.governorate!.governorateFr,
+                    ar: widget.governorate!.governorateAr,
+                  )} · ${SlotPicker.label(context, slot)}',
+                )
+              else ...[
+                SectionTitle(
+                    title: tr(context,
+                        fr: '${1 + _offset}. Horaire',
+                        ar: '${1 + _offset}. الموعد')),
+                const SizedBox(height: 12),
+                SlotPicker(
+                  date: _selectedDate,
+                  time: _selectedTime,
+                  onDate: _selectDate,
+                  onTime: (t) => setState(() => _selectedTime = t),
+                  onOtherDate: _pickDate,
+                ),
+              ],
               const SizedBox(height: 24),
               SectionTitle(
                   title: tr(context,
@@ -364,6 +423,11 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
                       fr: 'Où se fera le service ?', ar: 'أين ستتم الخدمة؟'),
                   prefixIcon: const Icon(Icons.location_on_rounded,
                       color: AppColors.primary),
+                  helperText: widget.slot == null
+                      ? null
+                      : tr(context,
+                          fr: 'Visible seulement par le pro qui accepte.',
+                          ar: 'لا يراه إلا المحترف الذي يقبل.'),
                 ),
               ),
               const SizedBox(height: 24),
@@ -424,4 +488,40 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
       ),
     );
   }
+}
+
+/// What was chosen on the home page, reminded above the last step.
+class _QuickSummary extends StatelessWidget {
+  const _QuickSummary({required this.service, required this.details});
+
+  final String service;
+  final String details;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.primarySurface,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.bolt_rounded, color: AppColors.secondary),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(service,
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w800)),
+                  Text(details,
+                      style: const TextStyle(color: AppColors.textSecondary)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
 }

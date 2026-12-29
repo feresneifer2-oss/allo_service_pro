@@ -10,11 +10,11 @@ class LegalTexts {
   // Hard-coded "Dernière mise à jour …" / "آخر تحديث …" strings are moved
   // here so the *approved* legal body never has to be touched when the
   // policy is revised — only `_legalDate` / `_appVersion` change.
-  static const String _legalDate = '25 décembre 2026';
+  static const String _legalDate = '29 décembre 2026';
 
   /// Arabic-localized form of the SAME date (CodeRabbit): the Arabic legal
   /// headers must not carry a French month name ("20 septembre 2026").
-  static const String _legalDateAr = '25 ديسمبر 2026';
+  static const String _legalDateAr = '29 ديسمبر 2026';
 
   static const String _appVersion = '2.0';
 
@@ -129,7 +129,9 @@ class LegalTexts {
       'الطلب.\n'
       '2. استخدام البيانات: تُستخدم البيانات حصرياً لتوصيل الطلبات، والتحقق من '
       'هوية المهنيين، وتسهيل التواصل بين العميل والمهني، وإرسال الإشعارات، '
-      'ومكافحة الاستخدام المُسيء، وتحسين جودة الخدمة.\n'
+      'ومكافحة الاستخدام المُسيء، وتحسين جودة الخدمة. الطلب المُرسل إلى كل '
+      'محترفي الولاية يُظهر لهم رسالتك وصورك؛ أما اسمك وعنوانك فلا يصلان إلا '
+      'إلى المحترف الذي يقبله.\n'
       '3. الاستضافة ومزوّدو الخدمة: تُخزَّن البيانات على بنية سحابية لدى مزوّد '
       'الاستضافة Supabase، وتُستخدم خدمة إشعارات لإرسال التنبيهات وواتساب '
       'للتواصل مع الدعم. لا نبيع بياناتك ولا نشاركها مع أي طرف ثالث لأغراض '
@@ -159,7 +161,10 @@ class LegalTexts {
       "de la commande.\n"
       "2. Usage: mise en relation des commandes, vérification de l'identité des "
       "professionnels, communication client-professionnel, notifications, "
-      "prévention des abus et amélioration du service.\n"
+      "prévention des abus et amélioration du service. Une demande envoyée à "
+      "tous les professionnels d'un gouvernorat leur montre votre message et "
+      "vos photos; votre nom et votre adresse ne sont transmis qu'à celui qui "
+      "l'accepte.\n"
       "3. Hébergement et sous-traitants: les données sont hébergées sur "
       "l'infrastructure Supabase, un service de notifications est utilisé pour "
       "les alertes et WhatsApp pour le support. Vos données ne sont jamais "

@@ -276,7 +276,7 @@ class LocationService {
 
   /// Writes the detected governorate into the user profile WITHOUT
   /// overwriting an explicit choice made at registration, and refreshes
-  /// the home page filter so recommendations match immediately.
+  /// the home page filter, unless the user chose a governorate there.
   void _applyGovernorate(String ar, String fr) {
     final user = UserStore.user.value;
     if (user != null &&
@@ -285,6 +285,6 @@ class LocationService {
           user.copyWith(governorateAr: ar, governorateFr: fr);
       UserStore.persistToPrefs();
     }
-    GovernorateFilterStore.set(ar, fr);
+    GovernorateFilterStore.detected(ar, fr);
   }
 }

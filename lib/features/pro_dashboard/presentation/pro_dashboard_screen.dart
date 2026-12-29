@@ -9,8 +9,10 @@ import 'package:allo_service_pro/features/chat/presentation/chat_screen.dart';
 import 'package:allo_service_pro/features/chat/presentation/widgets/chat_closed_notice.dart';
 import 'package:allo_service_pro/features/pro_dashboard/application/pro_profile_store.dart';
 import 'package:allo_service_pro/features/pro_dashboard/application/subscription_store.dart';
+import 'package:allo_service_pro/features/requests/application/open_orders_store.dart';
 import 'package:allo_service_pro/features/requests/application/request_store.dart';
 import 'package:allo_service_pro/features/requests/models/service_request.dart';
+import 'package:allo_service_pro/features/requests/presentation/widgets/open_orders_section.dart';
 import 'package:allo_service_pro/features/requests/presentation/widgets/order_photos_strip.dart';
 import 'package:allo_service_pro/shared/app_locale.dart';
 import 'package:allo_service_pro/shared/widgets/header_actions.dart';
@@ -125,12 +127,16 @@ class ProDashboardScreen extends StatelessWidget {
                       _StatRow(
                         children: [
                           Expanded(
-                            child: _StatCard(
-                              label: tr(context,
-                                  fr: 'Nouvelles demandes', ar: 'طلبات جديدة'),
-                              value: '$pending',
-                              color: AppColors.secondary,
-                              icon: Icons.inbox_rounded,
+                            child: ValueListenableBuilder(
+                              valueListenable: OpenOrdersStore.offers,
+                              builder: (context, offers, _) => _StatCard(
+                                label: tr(context,
+                                    fr: 'Nouvelles demandes',
+                                    ar: 'طلبات جديدة'),
+                                value: '${pending + offers.length}',
+                                color: AppColors.secondary,
+                                icon: Icons.inbox_rounded,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -403,10 +409,12 @@ class _ProRequestsScreenState extends State<ProRequestsScreen> {
         title: Text(tr(context, fr: 'Demandes', ar: 'الطلبات'),
             style: const TextStyle(color: AppColors.textPrimary)),
       ),
-      body: ValueListenableBuilder<List<ServiceRequest>>(
-        valueListenable: RequestStore.requests,
-        builder: (context, all, _) {
-          if (all.isEmpty) {
+      body: ListenableBuilder(
+        listenable:
+            Listenable.merge([RequestStore.requests, OpenOrdersStore.offers]),
+        builder: (context, _) {
+          final all = RequestStore.requests.value;
+          if (all.isEmpty && OpenOrdersStore.offers.value.isEmpty) {
             return PullToRefresh(
               fill: true,
               child: EmptyStateWidget(
@@ -426,9 +434,10 @@ class _ProRequestsScreenState extends State<ProRequestsScreen> {
           return PullToRefresh(
               child: ListView.builder(
             padding: const EdgeInsets.all(20),
-            itemCount: ordered.length,
+            itemCount: ordered.length + 1,
             itemBuilder: (_, i) {
-              final r = ordered[i];
+              if (i == 0) return const OpenOrdersSection();
+              final r = ordered[i - 1];
               final step = _nextStep(r.status);
               final service =
                   tr(context, fr: r.serviceTitleFr, ar: r.serviceTitleAr);

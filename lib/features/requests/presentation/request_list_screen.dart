@@ -5,6 +5,7 @@ import 'package:allo_service_pro/core/theme/app_colors.dart';
 import 'package:allo_service_pro/features/requests/application/request_store.dart';
 import 'package:allo_service_pro/features/requests/models/service_request.dart';
 import 'package:allo_service_pro/features/requests/presentation/request_detail_screen.dart';
+import 'package:allo_service_pro/features/requests/presentation/widgets/professional_label.dart';
 import 'package:allo_service_pro/shared/app_locale.dart';
 import 'package:allo_service_pro/shared/widgets/empty_state_widget.dart';
 import 'package:allo_service_pro/shared/widgets/pull_to_refresh.dart';
@@ -36,13 +37,14 @@ class _RequestListScreenState extends State<RequestListScreen>
   List<ServiceRequest> _filter(List<ServiceRequest> all, int tab) {
     switch (tab) {
       case 0:
-        return all.where((r) => r.status.isActive).toList();
+        return all.where((r) => r.status.isActive && !r.isExpired).toList();
       case 1:
         return all.where((r) => r.status == RequestStatus.completed).toList();
       case 2:
         return all
             .where(
               (r) =>
+                  r.isExpired ||
                   r.status == RequestStatus.cancelled ||
                   r.status == RequestStatus.refused,
             )
@@ -141,13 +143,13 @@ class _RequestListScreenState extends State<RequestListScreen>
                                 Text(service,
                                     style: const TextStyle(
                                         fontWeight: FontWeight.w800)),
-                                Text(r.professionalName,
+                                Text(professionalLabel(context, r),
                                     style: const TextStyle(
                                         color: AppColors.textSecondary)),
                               ],
                             ),
                           ),
-                          StatusBadge(status: r.status),
+                          StatusBadge(status: r.status, expired: r.isExpired),
                         ],
                       ),
                     ),

@@ -8,8 +8,8 @@ import '../../professionals/models/professional_model.dart';
 import '../../professional/presentation/professional_profile_screen.dart';
 import '../../professionals/presentation/professionals_list_screen.dart';
 
-import 'widgets/banner_card.dart';
 import 'widgets/home_header.dart';
+import 'widgets/quick_request_card.dart';
 import 'widgets/search_bar_widget.dart';
 import 'widgets/service_grid.dart';
 
@@ -47,7 +47,7 @@ class HomeScreen extends StatelessWidget {
                   const SizedBox(height: 24),
                   const SearchBarWidget(),
                   const SizedBox(height: 24),
-                  const BannerCard(),
+                  const QuickRequestCard(),
                   const SizedBox(height: 30),
                   const ServiceGrid(),
                   const SizedBox(height: 30),

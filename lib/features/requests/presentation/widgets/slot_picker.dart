@@ -52,7 +52,15 @@ class SlotPicker extends StatelessWidget {
     'الأحد',
   ];
 
-  String _dayName(BuildContext context, DateTime day, DateTime today) {
+  /// "Demain 30/12 à 10:00".
+  static String label(BuildContext context, DateTime slot, {DateTime? now}) {
+    final day = '${_dayName(context, slot, now ?? DateTime.now())} '
+        '${two(slot.day)}/${two(slot.month)}';
+    final hour = '${two(slot.hour)}:${two(slot.minute)}';
+    return tr(context, fr: '$day à $hour', ar: '$day، $hour');
+  }
+
+  static String _dayName(BuildContext context, DateTime day, DateTime today) {
     if (_same(day, today)) return tr(context, fr: 'Auj.', ar: 'اليوم');
     if (_same(day, DateTime(today.year, today.month, today.day + 1))) {
       return tr(context, fr: 'Demain', ar: 'غدًا');

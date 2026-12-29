@@ -22,9 +22,9 @@ class StatisticsStore {
     final Map<String, int> regionStats = {};
 
     for (final request in RequestStore.requests.value) {
-      final region =
+      final region = request.governorate ??
           TunisianLocations.fromAddress(request.address)?.governorateFr ??
-              'Autre';
+          'Autre';
 
       regionStats[region] = (regionStats[region] ?? 0) + 1;
     }

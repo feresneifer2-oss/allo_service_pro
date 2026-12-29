@@ -31,9 +31,14 @@ class _CancelRequestButtonState extends State<CancelRequestButton> {
       builder: (dialogContext) => AlertDialog(
         title: Text(
             tr(dialogContext, fr: 'Annuler la demande ?', ar: 'إلغاء الطلب؟')),
-        content: Text(tr(dialogContext,
-            fr: 'Le professionnel ne viendra pas. Cette action est définitive.',
-            ar: 'لن يأتي المحترف. لا يمكن التراجع عن هذا الإجراء.')),
+        content: Text(widget.request.isOpen
+            ? tr(dialogContext,
+                fr: 'Les pros ne la verront plus. Cette action est définitive.',
+                ar:
+                    'لن يراه المحترفون بعد الآن. لا يمكن التراجع عن هذا الإجراء.')
+            : tr(dialogContext,
+                fr: 'Le professionnel ne viendra pas. Cette action est définitive.',
+                ar: 'لن يأتي المحترف. لا يمكن التراجع عن هذا الإجراء.')),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),

@@ -9,6 +9,7 @@ import 'package:allo_service_pro/features/requests/application/request_store.dar
 import 'package:allo_service_pro/features/requests/models/service_request.dart';
 import 'package:allo_service_pro/features/requests/presentation/widgets/cancel_request_button.dart';
 import 'package:allo_service_pro/features/requests/presentation/widgets/order_photos_strip.dart';
+import 'package:allo_service_pro/features/requests/presentation/widgets/professional_label.dart';
 import 'package:allo_service_pro/shared/app_locale.dart';
 import 'package:allo_service_pro/shared/widgets/info_tile.dart';
 import 'package:allo_service_pro/shared/widgets/primary_action_button.dart';
@@ -68,19 +69,24 @@ class RequestDetailScreen extends StatelessWidget {
                               fontWeight: FontWeight.w800),
                         ),
                       ),
-                      StatusBadge(status: request.status),
+                      StatusBadge(
+                          status: request.status, expired: request.isExpired),
                     ],
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    request.professionalName,
+                    professionalLabel(context, request),
                     style: const TextStyle(
                         color: AppColors.textSecondary, fontSize: 16),
                   ),
                   const SizedBox(height: 20),
                   // Uber-style live progress: Pending ➔ Accepted ➔ En Route
                   // ➔ In Progress ➔ Completed.
-                  RequestStepper(status: request.status),
+                  RequestStepper(
+                    status: request.status,
+                    open: request.isOpen,
+                    expired: request.isExpired,
+                  ),
                   const SizedBox(height: 24),
                   InfoTile(
                     icon: Icons.calendar_month_rounded,
@@ -139,7 +145,8 @@ class RequestDetailScreen extends StatelessWidget {
                       backgroundColor: AppColors.secondary,
                     ),
                   ],
-                  if (CancelRequestButton.isAvailable(request.status)) ...[
+                  if (CancelRequestButton.isAvailable(request.status) &&
+                      !request.isExpired) ...[
                     const SizedBox(height: 12),
                     CancelRequestButton(request: request),
                   ],

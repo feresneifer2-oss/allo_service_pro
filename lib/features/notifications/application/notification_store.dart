@@ -4,8 +4,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:allo_service_pro/core/data/tunisian_locations.dart';
 import 'package:allo_service_pro/core/logging/app_logger.dart';
 import 'package:allo_service_pro/features/auth/application/user_store.dart';
+import 'package:allo_service_pro/features/requests/models/service_request.dart';
 import 'package:allo_service_pro/shared/app_locale.dart' show appLocale;
 
 import '../domain/notification_model.dart';
@@ -345,6 +347,47 @@ class NotificationStore {
       requestId: requestId,
       createdAt: DateTime.now(),
     ));
+  }
+
+  /// One line per order the professional may still take: written when it
+  /// arrives, removed once somebody took it or the client withdrew it.
+  static void syncOffers(List<ServiceRequest> open, String recipientId) {
+    final ids = {for (final r in open) r.id};
+    final all = notifications.value;
+    final known = {
+      for (final n in all)
+        if (n.type == 'offer') n.requestId,
+    };
+    final kept = [
+      for (final n in all)
+        if (n.type != 'offer' || ids.contains(n.requestId)) n,
+    ];
+    final fresh = [
+      for (final r in open)
+        if (!known.contains(r.id)) _offer(r, recipientId),
+    ];
+    if (fresh.isEmpty && kept.length == all.length) return;
+    notifications.value = [...fresh, ...kept];
+  }
+
+  static NotificationModel _offer(ServiceRequest r, String recipientId) {
+    String two(int v) => v.toString().padLeft(2, '0');
+    final day = '${two(r.dateTime.day)}/${two(r.dateTime.month)}';
+    final hour = '${two(r.dateTime.hour)}:${two(r.dateTime.minute)}';
+    final place = TunisianLocations.getLocationByFr(r.governorate ?? '');
+    return NotificationModel(
+      id: 'offer_${r.id}',
+      title: _text(fr: 'Nouvelle demande', ar: 'طلب جديد'),
+      message: _text(
+        fr: '${r.serviceTitleFr}, ${place?.governorateFr ?? ''}, le $day à $hour. Le premier qui accepte la prend.',
+        ar: '${r.serviceTitleAr}، ${place?.governorateAr ?? ''}، يوم $day على الساعة $hour. أول من يقبل يأخذه.',
+      ),
+      type: 'offer',
+      recipientId: recipientId,
+      targetRole: 'professional',
+      requestId: r.id,
+      createdAt: DateTime.now(),
+    );
   }
 
   static void notifyChatMessage(

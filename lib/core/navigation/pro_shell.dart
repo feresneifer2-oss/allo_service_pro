@@ -15,6 +15,8 @@ import 'package:allo_service_pro/features/pro_dashboard/presentation/pro_dashboa
 import 'package:allo_service_pro/features/pro_dashboard/presentation/pro_profile_screen.dart';
 import 'package:allo_service_pro/features/pro_dashboard/presentation/subscription_paywall_screen.dart';
 import 'package:allo_service_pro/features/pro_dashboard/presentation/verification_gate_screen.dart';
+import 'package:allo_service_pro/features/requests/application/open_orders_store.dart';
+import 'package:allo_service_pro/features/requests/models/service_request.dart';
 import 'package:allo_service_pro/shared/app_locale.dart';
 import 'package:allo_service_pro/shared/widgets/logout_tile.dart';
 import 'package:allo_service_pro/shared/widgets/support_info.dart';
@@ -32,12 +34,66 @@ bool _sameIdentity(String? a, String? b) {
 class ProShell extends StatefulWidget {
   const ProShell({super.key});
 
+  static final _tab = ValueNotifier<int>(0);
+  static const int _ordersTab = 1;
+
+  /// Closes what is above the shell, the alert included, and shows the orders.
+  static void openOrders(BuildContext context) {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _tab.value = _ordersTab;
+  }
+
   @override
   State<ProShell> createState() => _ProShellState();
 }
 
 class _ProShellState extends State<ProShell> with ClosesPagesWhenBlocked {
-  int _index = 0;
+  /// Offers already announced since the shell was opened.
+  final _announced = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    ProShell._tab.value = 0;
+    OpenOrdersStore.offers.addListener(_announceOffers);
+  }
+
+  @override
+  void dispose() {
+    OpenOrdersStore.offers.removeListener(_announceOffers);
+    super.dispose();
+  }
+
+  /// The first to accept wins: an order that arrives is announced on whatever
+  /// page the professional is looking at.
+  void _announceOffers() {
+    final fresh = [
+      for (final o in OpenOrdersStore.offers.value)
+        if (_announced.add(o.id)) o,
+    ];
+    if (fresh.isEmpty || !mounted) return;
+    final onOrders = ProShell._tab.value == ProShell._ordersTab &&
+        (ModalRoute.of(context)?.isCurrent ?? true);
+    if (onOrders) return;
+    final first = fresh.first;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      duration: const Duration(seconds: 10),
+      persist: false,
+      content: Text(fresh.length == 1
+          ? tr(context,
+              fr:
+                  'Nouvelle demande : ${first.serviceTitleFr}, ${first.governorate}',
+              ar: 'طلب جديد: ${first.serviceTitleAr}')
+          : tr(context,
+              fr: '${fresh.length} demandes à prendre',
+              ar: 'طلبات متاحة: ${fresh.length}')),
+      action: SnackBarAction(
+        label: tr(context, fr: 'Voir', ar: 'عرض'),
+        onPressed: () => ProShell.openOrders(context),
+      ),
+    ));
+  }
 
   /// R4 (Phase 9): a shell whose SESSION disappeared must leave for the entry
   /// screen exactly once. Without this latch the post-frame callback would be
@@ -190,39 +246,9 @@ class _ProShellState extends State<ProShell> with ClosesPagesWhenBlocked {
                           reason: PaywallReason.tokensExhausted,
                         );
                       }
-                      return Scaffold(
-                        // IndexedStack preserves each tab's state across
-                        // switches.
-                        body: IndexedStack(
-                          index: _index,
-                          children: _screens,
-                        ),
-                        bottomNavigationBar: NavigationBar(
-                          selectedIndex: _index,
-                          onDestinationSelected: (i) =>
-                              setState(() => _index = i),
-                          indicatorColor: AppColors.secondarySurface,
-                          destinations: [
-                            NavigationDestination(
-                              icon: const Icon(Icons.dashboard_outlined),
-                              selectedIcon: const Icon(Icons.dashboard_rounded,
-                                  color: AppColors.primary),
-                              label: tr(context, fr: 'Dashboard', ar: 'لوحة'),
-                            ),
-                            NavigationDestination(
-                              icon: const Icon(Icons.inbox_outlined),
-                              selectedIcon: const Icon(Icons.inbox_rounded,
-                                  color: AppColors.primary),
-                              label: tr(context, fr: 'Demandes', ar: 'الطلبات'),
-                            ),
-                            NavigationDestination(
-                              icon: const Icon(Icons.person_outline_rounded),
-                              selectedIcon: const Icon(Icons.person_rounded,
-                                  color: AppColors.primary),
-                              label: tr(context, fr: 'Profil', ar: 'الملف'),
-                            ),
-                          ],
-                        ),
+                      return ValueListenableBuilder<int>(
+                        valueListenable: ProShell._tab,
+                        builder: (context, tab, _) => _tabs(context, tab),
                       );
                     },
                   ),
@@ -234,6 +260,56 @@ class _ProShellState extends State<ProShell> with ClosesPagesWhenBlocked {
       },
     );
   }
+
+  Widget _tabs(BuildContext context, int tab) => Scaffold(
+        // IndexedStack preserves each tab's state across switches.
+        body: IndexedStack(index: tab, children: _screens),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: tab,
+          onDestinationSelected: (i) => i == ProShell._ordersTab
+              ? ProShell.openOrders(context)
+              : ProShell._tab.value = i,
+          indicatorColor: AppColors.secondarySurface,
+          destinations: [
+            NavigationDestination(
+              icon: const Icon(Icons.dashboard_outlined),
+              selectedIcon:
+                  const Icon(Icons.dashboard_rounded, color: AppColors.primary),
+              label: tr(context, fr: 'Dashboard', ar: 'لوحة'),
+            ),
+            NavigationDestination(
+              icon: const _OffersBadge(child: Icon(Icons.inbox_outlined)),
+              selectedIcon: const _OffersBadge(
+                  child: Icon(Icons.inbox_rounded, color: AppColors.primary)),
+              label: tr(context, fr: 'Demandes', ar: 'الطلبات'),
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.person_outline_rounded),
+              selectedIcon:
+                  const Icon(Icons.person_rounded, color: AppColors.primary),
+              label: tr(context, fr: 'Profil', ar: 'الملف'),
+            ),
+          ],
+        ),
+      );
+}
+
+/// Number of orders to take, on the tab that lists them.
+class _OffersBadge extends StatelessWidget {
+  const _OffersBadge({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder<List<ServiceRequest>>(
+        valueListenable: OpenOrdersStore.offers,
+        builder: (_, offers, __) => Badge.count(
+          count: offers.length,
+          isLabelVisible: offers.isNotEmpty,
+          child: child,
+        ),
+      );
 }
 
 /// Full-screen block shown when the admin deactivates this pro's

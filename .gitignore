@@ -37,6 +37,7 @@ android/.gradle/
 android/local.properties
 android/key.properties
 android/app/google-services.json
+android/app/src/**/google-services.json
 android/.kotlin/
 **/*.jks
 **/*.keystore

@@ -13,6 +13,7 @@ import 'package:allo_service_pro/features/chat/application/chat_store.dart';
 import 'package:allo_service_pro/features/home/application/governorate_filter_store.dart';
 import 'package:allo_service_pro/features/notifications/application/notification_store.dart';
 import 'package:allo_service_pro/features/pro_dashboard/application/pro_profile_store.dart';
+import 'package:allo_service_pro/features/requests/application/open_orders_store.dart';
 import 'package:allo_service_pro/features/requests/application/request_store.dart';
 import 'package:allo_service_pro/shared/validators.dart';
 
@@ -1657,6 +1658,7 @@ class UserStore {
     // (The marketplace copies stay intact on the backend/registry — this is
     // only the device-side session view being cleared.)
     RequestStore.reset();
+    OpenOrdersStore.reset();
     ChatStore.reset();
     NotificationStore.clear();
     GovernorateFilterStore.reset();

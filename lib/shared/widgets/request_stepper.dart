@@ -8,9 +8,20 @@ import 'package:allo_service_pro/shared/app_locale.dart';
 /// Pending ➔ Accepted ➔ En Route ➔ Arrived ➔ In Progress ➔ Completed.
 /// Cancelled/refused fall back to showing the current stage in red.
 class RequestStepper extends StatelessWidget {
-  const RequestStepper({super.key, required this.status});
+  const RequestStepper({
+    super.key,
+    required this.status,
+    this.open = false,
+    this.expired = false,
+  });
 
   final RequestStatus status;
+
+  /// Sent to every matching professional, accepted by nobody yet.
+  final bool open;
+
+  /// Still open when the appointment came.
+  final bool expired;
 
   static const _stages =
       <RequestStatus, ({IconData icon, String fr, String ar})>{
@@ -62,9 +73,19 @@ class RequestStepper extends StatelessWidget {
   }
 
   bool get _isFailed =>
-      status == RequestStatus.cancelled || status == RequestStatus.refused;
+      expired ||
+      status == RequestStatus.cancelled ||
+      status == RequestStatus.refused;
 
   ({String fr, String ar}) get _hint => switch (status) {
+        RequestStatus.pending when expired => (
+            fr: "Aucun pro n'a accepté à temps. Envoyez une nouvelle demande avec une autre heure.",
+            ar: 'لم يقبل أي محترف في الوقت المحدد. أرسل طلبًا جديدًا بموعد آخر.',
+          ),
+        RequestStatus.pending when open => (
+            fr: 'Tous les pros du gouvernorat la voient. Le premier qui accepte s\'en occupe.',
+            ar: 'يراه كل محترفي الولاية. أول من يقبل يتكفل به.',
+          ),
         RequestStatus.pending => (
             fr: 'Le professionnel va répondre à votre demande.',
             ar: 'سيرد المحترف على طلبك.',
