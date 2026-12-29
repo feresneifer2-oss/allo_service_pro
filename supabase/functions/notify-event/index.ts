@@ -4,6 +4,9 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 // Push notification to the OTHER party of an order, a chat message or a
 // support reply. The app only names the event; everything else is read back
 // with the caller's own rights, so nobody can choose a recipient or a text.
+//
+// Requires Phase 10K: an order without a professional goes to all those it was
+// offered to. Deploy it after that migration.
 
 const reply = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -11,7 +14,7 @@ const reply = (body: unknown, status = 200) =>
     headers: { 'Content-Type': 'application/json' },
   })
 
-type Push = { to: string; key: string; fr: [string, string]; ar: [string, string]; data: Record<string, string> }
+type Push = { to: string[]; key: string; fr: [string, string]; ar: [string, string]; data: Record<string, string> }
 
 // Same event = same key: OneSignal never sends it twice.
 async function idempotencyKey(text: string) {
@@ -66,9 +69,9 @@ function orderPush(o: any, caller: string): Push | null {
     },
   }
   const text = texts[o.status]
-  if (!text || text.toPro !== toPro) return null
+  if (!text || text.toPro !== toPro || (toPro && !o.pro_id)) return null
   return {
-    to: toPro ? o.pro_id : o.client_id,
+    to: [toPro ? o.pro_id : o.client_id],
     key: `order:${o.id}:${o.status}`,
     fr: text.fr,
     ar: text.ar,
@@ -95,11 +98,21 @@ serve(async (req) => {
   if (typeof id !== 'string') return reply({ error: 'Missing id' }, 400)
 
   let push: Push | null = null
-  const orderColumns = 'id, status, client_id, pro_id, client_name, pro_name, service_title_fr, service_title_ar'
+  const orderColumns = 'id, status, client_id, pro_id, client_name, pro_name, service_title_fr, service_title_ar, governorate'
 
   if (event === 'order') {
     const { data: order } = await db.from('orders').select(orderColumns).eq('id', id).maybeSingle()
-    if (order) push = orderPush(order, caller)
+    if (order && !order.pro_id && order.status === 'pending') {
+      // The server answers only to the client who sent it.
+      const { data: pros } = await db.rpc('open_order_recipients', { p_order_id: id })
+      push = {
+        to: pros ?? [],
+        key: `order:${id}:open`,
+        fr: ['Nouvelle demande', `${order.service_title_fr}, ${order.governorate}. Le premier qui accepte la prend.`],
+        ar: ['طلب جديد', `${order.service_title_ar}. أول من يقبل يأخذه.`],
+        data: { requestId: id },
+      }
+    } else if (order) push = orderPush(order, caller)
   } else if (event === 'message') {
     const { data: message } = await db.from('messages')
       .select('id, request_id, sender_id').eq('id', id).maybeSingle()
@@ -110,7 +123,7 @@ serve(async (req) => {
         const fromClient = caller === order.client_id
         const name = (fromClient ? order.client_name : order.pro_name) || 'Allo Service'
         push = {
-          to: fromClient ? order.pro_id : order.client_id,
+          to: [fromClient ? order.pro_id : order.client_id],
           key: `message:${id}`,
           fr: ['Nouveau message', `${name} vous a écrit.`],
           ar: ['رسالة جديدة', `رسالة جديدة من ${name}.`],
@@ -128,7 +141,7 @@ serve(async (req) => {
     const ticket = (message as any)?.support_tickets
     if (message?.from_admin && ticket) {
       push = {
-        to: ticket.user_id,
+        to: [ticket.user_id],
         key: `support:${id}`,
         fr: ['Réponse du support', ticket.subject],
         ar: ['رد من الدعم', ticket.subject],
@@ -136,7 +149,7 @@ serve(async (req) => {
       }
     }
   }
-  if (!push) return reply({ skipped: true })
+  if (!push?.to.length) return reply({ skipped: true })
 
   const res = await fetch('https://api.onesignal.com/notifications', {
     method: 'POST',
@@ -144,7 +157,7 @@ serve(async (req) => {
     body: JSON.stringify({
       app_id: appId,
       target_channel: 'push',
-      include_aliases: { external_id: [push.to] },
+      include_aliases: { external_id: push.to },
       idempotency_key: await idempotencyKey(push.key),
       headings: { en: push.fr[0], fr: push.fr[0], ar: push.ar[0] },
       contents: { en: push.fr[1], fr: push.fr[1], ar: push.ar[1] },
