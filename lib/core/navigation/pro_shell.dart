@@ -2,6 +2,7 @@ import 'package:allo_service_pro/features/account/delete_account_tile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:allo_service_pro/core/navigation/notification_target.dart';
 import 'package:allo_service_pro/core/theme/app_colors.dart';
 import 'package:allo_service_pro/features/account/account_block.dart';
 import 'package:allo_service_pro/features/admin/application/admin_store.dart';
@@ -48,7 +49,8 @@ class ProShell extends StatefulWidget {
   State<ProShell> createState() => _ProShellState();
 }
 
-class _ProShellState extends State<ProShell> with ClosesPagesWhenBlocked {
+class _ProShellState extends State<ProShell>
+    with ClosesPagesWhenBlocked, OpensTappedNotification {
   /// Offers already announced since the shell was opened.
   final _announced = <String>{};
 

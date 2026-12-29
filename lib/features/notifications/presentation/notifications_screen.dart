@@ -1,11 +1,8 @@
 import 'package:flutter/material.dart';
 
-import 'package:allo_service_pro/core/navigation/pro_shell.dart';
+import 'package:allo_service_pro/core/navigation/notification_target.dart';
 import 'package:allo_service_pro/core/theme/app_colors.dart';
-import 'package:allo_service_pro/features/chat/presentation/chat_screen.dart';
 import 'package:allo_service_pro/features/notifications/application/notification_store.dart';
-import 'package:allo_service_pro/features/requests/application/request_store.dart';
-import 'package:allo_service_pro/features/requests/presentation/request_detail_screen.dart';
 import 'package:allo_service_pro/features/notifications/domain/notification_model.dart';
 import 'package:allo_service_pro/shared/app_locale.dart';
 import 'package:allo_service_pro/shared/widgets/empty_state_widget.dart';
@@ -29,23 +26,14 @@ class NotificationsScreen extends StatelessWidget {
     }
   }
 
-  /// Marks the entry as read and opens what it talks about, when it still
-  /// exists. A professional works from the orders tab: only the chat opens.
   void _open(BuildContext context, NotificationModel n) {
     NotificationStore.markAsRead(n.id);
-    if (n.type == 'offer') return ProShell.openOrders(context);
-    final order = RequestStore.byId(n.requestId ?? '');
-    if (order == null) return;
-    final isClient = n.targetRole == 'client';
-    final Widget page;
-    if (n.type == 'chat' && RequestStore.isChatAllowed(order.id)) {
-      page = ChatScreen(requestId: order.id, isCustomer: isClient);
-    } else if (isClient) {
-      page = RequestDetailScreen(requestId: order.id);
-    } else {
-      return;
-    }
-    Navigator.push(context, MaterialPageRoute(builder: (_) => page));
+    openNotificationTarget(
+      context,
+      kind: n.type,
+      requestId: n.requestId ?? '',
+      isClient: n.targetRole == 'client',
+    );
   }
 
   @override

@@ -29,7 +29,7 @@ L'application utilise une architecture **local-first** : les données sont mises
 
 - **Demande à tous les pros** : le client choisit un service, un gouvernorat et une heure ; tous les pros concernés la reçoivent, le premier qui accepte la prend (RPC `create_open_order`, `pro_open_orders`, `pro_take_open_order` ; table `order_offers`). Le nom et l'adresse du client ne sont visibles qu'après l'acceptation.
 - **Chat Media Privé avec Signed URLs** : Les médias de chat (photos/voix) sont stockés dans un bucket privé. Les URLs signées (expire 1h) sont générées côté client pour les afficher.
-- **Notifications push** : Intégration OneSignal avec `login(userId)` sur session, `player_id` synced en base, `requestPermission()` sur l'ouverture de l'app.
+- **Notifications push** : la fonction `notify-event` prévient l'autre partie (demande, acceptation, étapes, message, annulation), même app fermée et dans la langue de l'app. Un appui ouvre la demande ou le chat (`notification_target.dart`). OneSignal connaît le compte par `login(userId)`.
 - **Gestion des abonnements** : Panneau d'administration avec `admin_set_subscription` RPC. Un abonnement coûte 15 TND/mois avec `paid_until` sur la table `professionals`.
 - **Sécurité RLS** : Row-Level Security complet sur `orders`, `messages`, `professionals`, `profiles`, `token_transactions`, `storage.objects` (buckets privés avec policies).
 
@@ -67,7 +67,7 @@ Le fichier généré se trouve dans `build/app/outputs/flutter-apk/app-debug.apk
 
 ## Avant la production
 
-1. **Push Notifications** : Finaliser l'intégration OneSignal avec `google-services.json` et `firebase_core`/`firebase_messaging` (déjà installés).
+1. **Notifications push** : en service sur Android ; la clé Firebase est dans le tableau de bord OneSignal, jamais dans le dépôt. Reste iOS (clé APNs).
 2. **Stockage médias** : Migrer `chat-media` et `documents` vers des buckets privés avec signed URLs.
 3. **RLS complet** : Finaliser les règles de sécurité sur toutes les tables (orders, messages, professionals, profiles).
 4. **Tests d'intégration** : Ajouter des tests E2E pour la환류 du compte complet (inscription → vérification → approbation).

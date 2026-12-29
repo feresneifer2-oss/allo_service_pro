@@ -378,9 +378,9 @@ Future<void> _syncOneSignalPlayerId(String? supabaseUid) async {
   if (!OneSignalService.isConfigured) return;
 
   try {
+    // A session restored at boot gets here before the SDK is started.
+    await OneSignalService.initialize();
     await OneSignalService.login(supabaseUid.trim());
-    final playerId = await OneSignalService.playerId;
-    if (playerId == null || playerId.isEmpty) return;
 
     // Determine whether this UID belongs to a professional or a client.
     final proRow = await Supabase.instance.client
@@ -390,6 +390,8 @@ Future<void> _syncOneSignalPlayerId(String? supabaseUid) async {
         .maybeSingle();
 
     await OneSignalService.setRole(proRow != null ? 'pro' : 'client');
+    final playerId = await OneSignalService.playerId;
+    if (playerId == null || playerId.isEmpty) return;
     // Stored on `profiles` for everyone: `professionals` has no UPDATE policy,
     // so a write there silently matched nothing.
     await Supabase.instance.client

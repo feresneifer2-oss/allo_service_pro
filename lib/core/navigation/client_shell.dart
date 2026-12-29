@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:allo_service_pro/core/navigation/notification_target.dart';
 import 'package:allo_service_pro/core/theme/app_colors.dart';
 import 'package:allo_service_pro/features/account/account_block.dart';
 import 'package:allo_service_pro/features/admin/application/admin_store.dart';
@@ -20,7 +21,8 @@ class ClientShell extends StatefulWidget {
   State<ClientShell> createState() => _ClientShellState();
 }
 
-class _ClientShellState extends State<ClientShell> with ClosesPagesWhenBlocked {
+class _ClientShellState extends State<ClientShell>
+    with ClosesPagesWhenBlocked, OpensTappedNotification {
   int _index = 0;
 
   final _screens = const [

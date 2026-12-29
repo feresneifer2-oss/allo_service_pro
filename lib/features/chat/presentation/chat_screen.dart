@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
 import 'package:allo_service_pro/core/models/request_status.dart';
+import 'package:allo_service_pro/core/services/onesignal_service.dart';
 import 'package:allo_service_pro/core/theme/app_colors.dart';
 import 'package:allo_service_pro/features/auth/application/supabase_auth_service.dart';
 import 'package:allo_service_pro/features/auth/application/user_store.dart';
@@ -86,6 +87,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    OneSignalService.viewedChat = widget.requestId;
     VoiceNotePlayer.warmUp();
     unawaited(ChatStore.hydrate(widget.requestId));
     // Housekeeping: drop media files orphaned by older conversations.
@@ -101,6 +103,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     _disposed = true;
+    if (OneSignalService.viewedChat == widget.requestId) {
+      OneSignalService.viewedChat = null;
+    }
     WidgetsBinding.instance.removeObserver(this);
     _countdownTimer?.cancel();
     _recTimer?.cancel();

@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:onesignal_flutter/onesignal_flutter.dart';
 
+import 'package:allo_service_pro/shared/app_locale.dart';
+
 /// OneSignal push-notification service for Allo Service Pro.
 ///
 /// Wraps the OneSignal v5 SDK behind a tiny static facade so the rest of
@@ -141,6 +143,9 @@ class OneSignalService {
         await OneSignal.Debug.setLogLevel(OSLogLevel.verbose);
       }
       await OneSignal.initialize(appId);
+      OneSignal.Notifications.addClickListener(_onTap);
+      OneSignal.Notifications.addForegroundWillDisplayListener(_onForeground);
+      appLocale.addListener(_sendLanguage);
       // CodeRabbit: mark the SDK ready STRICTLY after initialize() has
       // completed successfully — never preemptively. A failure here keeps
       // the flag false so a later initialize() call can retry cleanly.
@@ -152,6 +157,29 @@ class OneSignalService {
       // stays false: `_readyForUserCalls` keeps user-facing calls off,
       // and initialize() may be retried later (e.g. after login).
       debugPrint('[OneSignal] initialize failed (non-fatal): $e');
+    }
+  }
+
+  /// What the last tapped notification is about, until a shell opens it.
+  static final tapped = ValueNotifier<({String kind, String requestId})?>(null);
+
+  /// Conversation on screen: its own messages need no notification.
+  static String? viewedChat;
+
+  /// `kind` and `requestId`, as sent by the Edge Function `notify-event`.
+  static ({String kind, String requestId})? _targetOf(OSNotification n) {
+    final id = n.additionalData?['requestId'];
+    if (id is! String || id.isEmpty) return null;
+    return (kind: '${n.additionalData?['kind'] ?? 'request'}', requestId: id);
+  }
+
+  static void _onTap(OSNotificationClickEvent event) =>
+      tapped.value = _targetOf(event.notification) ?? tapped.value;
+
+  static void _onForeground(OSNotificationWillDisplayEvent event) {
+    final target = _targetOf(event.notification);
+    if (target?.kind == 'chat' && target?.requestId == viewedChat) {
+      event.preventDefault();
     }
   }
 
@@ -181,13 +209,25 @@ class OneSignalService {
     if (id.isEmpty) return;
     try {
       await OneSignal.login(id);
+      await _sendLanguage(); // belongs to the account just signed in
     } catch (e) {
       debugPrint('[OneSignal] login failed (non-fatal): $e');
     }
   }
 
+  /// Notifications are written in the language of the app, not of the phone.
+  static Future<void> _sendLanguage() async {
+    if (!_readyForUserCalls) return;
+    try {
+      await OneSignal.User.setLanguage(appLocale.value.languageCode);
+    } catch (e) {
+      debugPrint('[OneSignal] setLanguage failed (non-fatal): $e');
+    }
+  }
+
   /// Switches back to a device-scoped user. Call on sign-out.
   static Future<void> logout() async {
+    tapped.value = null;
     if (!_readyForUserCalls) return;
     try {
       await OneSignal.logout();

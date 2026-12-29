@@ -59,16 +59,18 @@ class OpenOrdersStore {
 
   static int _lastRefresh = 0;
 
-  /// Reads the list again. Without an answer, what is shown stays.
-  static Future<void> refresh() async {
+  /// Reads the list again. Without an answer what is shown stays, and the
+  /// result is `false`.
+  static Future<bool> refresh() async {
     final me = UserStore.user.value;
-    if (me == null || !me.isProfessional) return;
+    if (me == null || !me.isProfessional) return false;
     final turn = ++_lastRefresh;
     final list = await OpenOrdersRepository.fetchOffers();
     // A newer refresh, or a sign-out, happened meanwhile.
-    if (list == null || turn != _lastRefresh) return;
+    if (list == null || turn != _lastRefresh) return false;
     offers.value = list;
     NotificationStore.syncOffers(list, me.id);
+    return true;
   }
 
   static Future<TakeOutcome> take(String id) async {

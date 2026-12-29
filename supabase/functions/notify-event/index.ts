@@ -14,7 +14,14 @@ const reply = (body: unknown, status = 200) =>
     headers: { 'Content-Type': 'application/json' },
   })
 
-type Push = { to: string[]; key: string; fr: [string, string]; ar: [string, string]; data: Record<string, string> }
+// `data` tells the app what to open: see notification_target.dart.
+type Push = {
+  to: string[]
+  key: string
+  fr: [string, string]
+  ar: [string, string]
+  data: { requestId?: string; kind?: 'request' | 'offer' | 'chat' }
+}
 
 // Same event = same key: OneSignal never sends it twice.
 async function idempotencyKey(text: string) {
@@ -75,7 +82,7 @@ function orderPush(o: any, caller: string): Push | null {
     key: `order:${o.id}:${o.status}`,
     fr: text.fr,
     ar: text.ar,
-    data: { requestId: o.id },
+    data: { requestId: o.id, kind: 'request' },
   }
 }
 
@@ -110,7 +117,7 @@ serve(async (req) => {
         key: `order:${id}:open`,
         fr: ['Nouvelle demande', `${order.service_title_fr}, ${order.governorate}. Le premier qui accepte la prend.`],
         ar: ['طلب جديد', `${order.service_title_ar}. أول من يقبل يأخذه.`],
-        data: { requestId: id },
+        data: { requestId: id, kind: 'offer' },
       }
     } else if (order) push = orderPush(order, caller)
   } else if (event === 'message') {
@@ -127,7 +134,7 @@ serve(async (req) => {
           key: `message:${id}`,
           fr: ['Nouveau message', `${name} vous a écrit.`],
           ar: ['رسالة جديدة', `رسالة جديدة من ${name}.`],
-          data: { requestId: order.id },
+          data: { requestId: order.id, kind: 'chat' },
         }
       }
     }
@@ -162,8 +169,13 @@ serve(async (req) => {
       headings: { en: push.fr[0], fr: push.fr[0], ar: push.ar[0] },
       contents: { en: push.fr[1], fr: push.fr[1], ar: push.ar[1] },
       data: push.data,
+      // Created by the app (MainActivity): rings and shows over the screen.
+      existing_android_channel_id: 'allo_urgent',
+      // An open order that arrives an hour late is probably taken.
+      ...(push.data.kind === 'offer' ? { ttl: 3600 } : {}),
     }),
   })
   const data = await res.json()
+  console.log(`${push.key} to ${push.to.length}: ${res.status} ${data.id ? 'sent' : 'not sent'}`, data.errors ?? '')
   return reply({ sent: Boolean(data.id), errors: data.errors }, res.ok ? 200 : 502)
 })
